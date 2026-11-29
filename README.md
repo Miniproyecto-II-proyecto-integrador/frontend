@@ -70,6 +70,18 @@ docker-compose up --build
 
 ---
 
+## Integracion realtime de salas
+
+El frontend consume `room:deleted` con el payload `{ roomId }` y `room:joined` con
+`{ roomId, roomName, onlineUsers }`, conforme al contrato actual de backend-realtime.
+
+El frontend consume `room:updated` con el payload `{ roomId, roomName }`. El
+backend-realtime actual declara el evento y observa cambios en `nombre` de una
+sala activa para emitirlo a los miembros conectados. El frontend filtra el evento
+por `roomId` y actualiza simultaneamente el encabezado y el formulario de edición.
+
+---
+
 
 ## Equipo
 

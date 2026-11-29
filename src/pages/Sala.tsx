@@ -137,6 +137,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [deleteError, setDeleteError] = useState("");
   const [deletingRoom, setDeletingRoom] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const leavingRoomRef = useRef(false);
 
   useEffect(() => {
     document.title = preview ? "Vista previa de sala | Study Room" : "Sala | Study Room";
@@ -175,6 +176,16 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     return [...existing, ...incoming.filter((message) => !ids.has(message.id))];
   }
 
+  function salirPorSalaEliminada() {
+    if (leavingRoomRef.current) return;
+    leavingRoomRef.current = true;
+    socketRef.current?.disconnect();
+    setMessages([]);
+    setDraft("");
+    setSending(false);
+    navigate("/panel", { replace: true, state: { roomDeleted: true } });
+  }
+
   async function loadHistory() {
     setHistoryState("cargando");
     setHistoryError("");
@@ -190,6 +201,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       });
     } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        salirPorSalaEliminada();
+        return;
+      }
       setHistoryError(error instanceof ApiError ? error.detail.mensaje : "No pudimos recuperar el historial.");
       setHistoryState("error");
     }
@@ -205,6 +220,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
   useEffect(() => {
     if (!id || preview) return;
+    leavingRoomRef.current = false;
     let active = true;
 
     async function connect() {
@@ -249,9 +265,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       socket.on("room:joined", (payload: { roomId: string; roomName: string; onlineUsers: { uid: string; displayName: string }[] }) => {
         if (payload.roomId !== id) return;
         setRoomName(payload.roomName);
-        setEditName((current) => current || payload.roomName);
+        setEditName(payload.roomName);
         setConnection("conectado");
         setParticipants(payload.onlineUsers.map((participant) => ({ ...participant, online: true })));
+      });
+
+      socket.on("room:updated", (payload: { roomId: string; roomName: string }) => {
+        if (payload.roomId !== id) return;
+        setRoomName(payload.roomName);
+        setEditName(payload.roomName);
       });
 
       socket.on("room:error", (payload: { roomId?: string; code: string; message: string }) => {
@@ -261,15 +283,13 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         );
         setSending(false);
         if (payload.code === "ROOM_NOT_FOUND") {
-          setConnection("error");
-          setRoomError("Sala no encontrada. Verifica el ID e inténtalo de nuevo.");
+          salirPorSalaEliminada();
         }
       });
 
       socket.on("room:deleted", (payload: { roomId: string }) => {
         if (payload.roomId !== id) return;
-        socket.disconnect();
-        navigate("/panel", { replace: true, state: { roomDeleted: true } });
+        salirPorSalaEliminada();
       });
 
       socket.on("message:new", (message: MensajeSala) => {
