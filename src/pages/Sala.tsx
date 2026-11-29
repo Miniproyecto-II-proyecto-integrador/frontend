@@ -12,12 +12,19 @@ import {
   type MensajeSala,
   type SalaRespuesta,
 } from "../auth/rooms";
-import Avatar from "../components/Avatar";
 import Button from "../components/Button";
 import Modal from "../components/Modal";
 import Spinner from "../components/Spinner";
 import StatusMessage from "../components/StatusMessage";
 import TextField from "../components/TextField";
+import {
+  IconoCamaraApagada,
+  IconoChat,
+  IconoCopiar,
+  IconoMicrofono,
+  IconoPantalla,
+  IconoParticipantes,
+} from "../components/icons";
 
 type MensajeUI = MensajeSala & {
   temporal?: boolean;
@@ -30,7 +37,69 @@ type Participante = {
   online: boolean;
 };
 
-export default function Sala() {
+type NotificacionCopia = {
+  tipo: "success" | "error";
+  mensaje: string;
+};
+
+const COLORES_AVATAR = [
+  "#2563eb",
+  "#7c3aed",
+  "#0891b2",
+  "#059669",
+  "#c2410c",
+  "#be123c",
+  "#a21caf",
+  "#4f46e5",
+];
+
+function colorParticipante(participante: Participante) {
+  const clave = participante.uid || participante.displayName;
+  let hash = 0;
+  for (let index = 0; index < clave.length; index += 1) {
+    hash = (hash * 31 + clave.charCodeAt(index)) | 0;
+  }
+  return COLORES_AVATAR[Math.abs(hash) % COLORES_AVATAR.length];
+}
+
+function inicialParticipante(nombre: string) {
+  return Array.from(nombre.trim() || "Usuario")[0].toLocaleUpperCase("es-CO");
+}
+
+const PARTICIPANTES_PREVIEW: Participante[] = [
+  { uid: "preview-user", displayName: "Alejandro Ruiz", online: true },
+  { uid: "preview-elena", displayName: "Elena Morales", online: true },
+  { uid: "preview-lucas", displayName: "Lucas Valenzuela", online: true },
+];
+
+const MENSAJES_PREVIEW: MensajeUI[] = [
+  {
+    id: "preview-message-1",
+    roomId: "preview",
+    senderUid: "preview-elena",
+    senderName: "Elena Morales",
+    content: "¡Hola! ¿Ya tienen lista la matriz para calcular el polinomio característico?",
+    createdAt: "2026-11-27T10:40:00-05:00",
+  },
+  {
+    id: "preview-message-2",
+    roomId: "preview",
+    senderUid: "preview-lucas",
+    senderName: "Lucas Valenzuela",
+    content: "Sí, comparto mis apuntes para que revisemos los resultados.",
+    createdAt: "2026-11-27T10:42:00-05:00",
+  },
+  {
+    id: "preview-message-3",
+    roomId: "preview",
+    senderUid: "preview-user",
+    senderName: "Alejandro Ruiz",
+    content: "Perfecto, empecemos por verificar los valores propios.",
+    createdAt: "2026-11-27T10:44:00-05:00",
+  },
+];
+
+export default function Sala({ preview = false }: { preview?: boolean }) {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const { user, getIdToken } = useAuth();
@@ -40,15 +109,17 @@ export default function Sala() {
   const chatInputRef = useRef<HTMLInputElement>(null);
   const nearBottomRef = useRef(true);
 
-  const [roomName, setRoomName] = useState("Sala de estudio");
-  const [owner, setOwner] = useState(false);
-  const [connection, setConnection] = useState<"conectando" | "conectado" | "reconectando" | "error">("conectando");
+  const [roomName, setRoomName] = useState(preview ? "Taller de Álgebra Lineal" : "Sala de estudio");
+  const [hostRoom, setHostRoom] = useState<{ id: string; uid: string } | null>(null);
+  const owner = !preview && hostRoom?.id === id && hostRoom?.uid === user?.uid;
+  const [connection, setConnection] = useState<"conectando" | "conectado" | "reconectando" | "error">(preview ? "conectado" : "conectando");
   const [roomError, setRoomError] = useState("");
   const [success, setSuccess] = useState("");
-  const [participants, setParticipants] = useState<Participante[]>([]);
+  const [copyToast, setCopyToast] = useState<NotificacionCopia | null>(null);
+  const [participants, setParticipants] = useState<Participante[]>(preview ? PARTICIPANTES_PREVIEW : []);
   const [panel, setPanel] = useState<"chat" | "participantes" | null>(null);
-  const [messages, setMessages] = useState<MensajeUI[]>([]);
-  const [historyState, setHistoryState] = useState<"cargando" | "listo" | "error">("cargando");
+  const [messages, setMessages] = useState<MensajeUI[]>(preview ? MENSAJES_PREVIEW : []);
+  const [historyState, setHistoryState] = useState<"cargando" | "listo" | "error">(preview ? "listo" : "cargando");
   const [historyError, setHistoryError] = useState("");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -68,29 +139,36 @@ export default function Sala() {
   const [leaveOpen, setLeaveOpen] = useState(false);
 
   useEffect(() => {
-    document.title = "Sala | Study Room";
-  }, []);
+    document.title = preview ? "Vista previa de sala | Study Room" : "Sala | Study Room";
+  }, [preview]);
 
   useEffect(() => {
+    const userUid = user?.uid;
+    if (preview || !userUid) return;
     let active = true;
     getRooms()
       .then((rooms: SalaRespuesta[]) => {
         if (!active) return;
-        const owned = rooms.find((room) => room.id === id);
+        const owned = rooms.find((room) => room.id === id && room.ownerUid === userUid);
+        setHostRoom(owned ? { id: owned.id, uid: userUid } : null);
         if (owned) {
-          setOwner(true);
           setRoomName(owned.nombre);
           setEditName(owned.nombre);
         }
       })
       .catch(() => {
-        // El anfitrión se determina por la lista real; un fallo no concede permisos.
-        if (active) setOwner(false);
+        if (active) setHostRoom(null);
       });
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, preview, user?.uid]);
+
+  useEffect(() => {
+    if (!copyToast) return;
+    const timeout = window.setTimeout(() => setCopyToast(null), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [copyToast]);
 
   function mergeUnique(existing: MensajeUI[], incoming: MensajeUI[]) {
     const ids = new Set(existing.map((message) => message.id));
@@ -118,15 +196,15 @@ export default function Sala() {
   }
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || preview) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadHistory();
     // El historial se recarga también al reconectar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, preview]);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || preview) return;
     let active = true;
 
     async function connect() {
@@ -240,7 +318,7 @@ export default function Sala() {
       socketRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, preview]);
 
   useEffect(() => {
     if (nearBottomRef.current && messages.length) {
@@ -367,12 +445,16 @@ export default function Sala() {
     }
   }
 
-  async function copyRoomId() {
+  async function copyRoomLink() {
+    setSuccess("");
     try {
-      await navigator.clipboard.writeText(id);
-      setSuccess("ID de la sala copiado.");
+      await navigator.clipboard.writeText(window.location.href);
+      setCopyToast({ tipo: "success", mensaje: "Enlace de la sala copiado." });
     } catch {
-      setSuccess("No se pudo copiar automáticamente. Selecciona el ID manualmente.");
+      setCopyToast({
+        tipo: "error",
+        mensaje: "No se pudo copiar el enlace. Comprueba los permisos del navegador.",
+      });
     }
   }
 
@@ -384,18 +466,43 @@ export default function Sala() {
   }
 
   const ownMessage = (message: MensajeUI) =>
-    Boolean(user?.uid && message.senderUid === user.uid);
+    preview
+      ? message.senderUid === "preview-user"
+      : Boolean(user?.uid && message.senderUid === user.uid);
 
   const formatTime = (value: string) =>
     new Intl.DateTimeFormat("es-CO", {
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date(value));
+  const displayedRoomId = id || (preview ? "ALGEBRA" : "");
+  const connectionLabel =
+    connection === "conectado" ? "Conectado" :
+    connection === "reconectando" ? "Reconectando…" :
+    connection === "conectando" ? "Conectando…" : "Sin conexión";
+  const connectionTone =
+    connection === "conectado" ? "text-emerald-400" :
+    connection === "error" ? "text-red-400" : "text-amber-400";
+  const connectionDotTone =
+    connection === "conectado" ? "bg-emerald-400" :
+    connection === "error" ? "bg-red-400" : "bg-amber-400";
 
   return (
-    <section className="min-h-[calc(100vh-69px)] w-full bg-[#07111f]">
+    <section className="sala-page flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-[#07111f]">
+      {copyToast && (
+        <div
+          role={copyToast.tipo === "error" ? "alert" : "status"}
+          className={`fixed right-4 top-4 z-[60] w-80 max-w-[calc(100vw-2rem)] rounded-lg border p-4 text-sm shadow-2xl ${
+            copyToast.tipo === "error"
+              ? "border-red-500/40 bg-[#111c2f] text-red-200"
+              : "border-emerald-500/40 bg-[#111c2f] text-emerald-200"
+          }`}
+        >
+          {copyToast.mensaje}
+        </div>
+      )}
       <header className="border-b border-[#1c2b3c] bg-[#0b1627] px-4 py-3 sm:px-6">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3">
+        <div className="mx-auto flex w-full max-w-none items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <Button
               variant="secondary"
@@ -405,12 +512,27 @@ export default function Sala() {
               ← <span className="hidden sm:inline">Volver</span>
             </Button>
             <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold text-white sm:text-xl">
-                {roomName}
-              </h1>
-              <p className="truncate font-mono text-[11px] text-slate-400">
-                ID: {id}
-              </p>
+              <div className="flex min-w-0 flex-col items-start gap-y-1 md:flex-row md:flex-wrap md:items-center md:gap-x-3">
+                <h1 className="truncate text-lg font-bold text-white sm:text-xl">
+                  {roomName}
+                </h1>
+                <div className="inline-flex max-w-full shrink-0 items-center overflow-hidden rounded-md border border-[#26384b] bg-[#111c2f]">
+                  <span className="min-w-0 truncate px-2 py-1 font-mono text-[11px] text-slate-400">
+                    ID: {displayedRoomId}
+                  </span>
+                  <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-slate-500/60" />
+                  <button
+                    type="button"
+                    onClick={() => void copyRoomLink()}
+                    aria-label="Copiar enlace de la sala"
+                    title="Copiar enlace"
+                    className="inline-flex shrink-0 items-center gap-1.5 px-2 py-1 text-[10px] font-medium text-slate-300 transition-colors hover:bg-[#172236] hover:text-white focus-visible:outline-2 focus-visible:outline-blue-400"
+                  >
+                    <IconoCopiar className="size-3.5" />
+                    <span>Copiar enlace</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -434,7 +556,7 @@ export default function Sala() {
           </div>
         </div>
         {owner && (
-          <div className="mx-auto mt-2 flex max-w-[1600px] gap-2 sm:hidden">
+          <div className="mx-auto mt-2 flex w-full max-w-none gap-2 sm:hidden">
             <Button
               variant="secondary"
               className="min-w-0 flex-1 !px-2"
@@ -453,13 +575,13 @@ export default function Sala() {
       </header>
 
       {success && (
-        <div className="mx-auto max-w-[1600px] px-4 pt-3">
+        <div className="mx-auto w-full max-w-none px-4 pt-3">
           <StatusMessage type="success">{success}</StatusMessage>
         </div>
       )}
 
       {roomError && (
-        <div className="mx-auto max-w-[1600px] px-4 pt-3">
+        <div className="mx-auto w-full max-w-none px-4 pt-3">
           <StatusMessage type="error">{roomError}</StatusMessage>
           {connection === "error" && (
             <div className="mt-3 flex gap-2">
@@ -474,32 +596,52 @@ export default function Sala() {
         </div>
       )}
 
-      <div className="mx-auto grid h-[calc(100dvh-130px)] max-w-[1600px] grid-cols-1 gap-3 p-3 sm:h-[calc(100dvh-145px)] sm:p-4 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_280px]">
+      <div className={`relative mx-auto grid min-h-0 w-full max-w-none flex-1 grid-cols-1 gap-3 p-3 pb-20 md:p-4 md:pb-4 ${panel ? "md:grid-cols-[minmax(0,1fr)_320px]" : "md:grid-cols-1"}`}>
         <aside
-          className={`z-40 flex-col overflow-hidden rounded-lg border border-[#1c2b3c] bg-[#0d1c2d] shadow-2xl ${
-            panel === "chat"
-              ? "fixed inset-x-3 bottom-[5.25rem] top-[6.25rem] flex"
-              : "hidden"
-          } lg:static lg:flex lg:h-full lg:w-auto lg:shadow-none`}
-          aria-label="Chat de la sala"
+          className={`sala-panel fixed inset-0 z-50 flex min-h-0 flex-col overflow-hidden border border-[#1c2b3c] bg-[#07111f] shadow-2xl md:static md:z-auto md:order-2 md:h-full md:rounded-lg md:bg-[#0d1c2d] md:shadow-none ${
+            panel ? "" : "hidden"
+          }`}
+          aria-label="Panel de chat y participantes"
         >
-          <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#1c2b3c] px-4">
-            <div>
-              <h2 className="text-sm font-semibold text-white">Chat de la sala</h2>
-              <p className="text-[11px] text-slate-400" aria-live="polite">
-                {connection === "conectado" ? "Conectado" : connection === "reconectando" ? "Reconectando…" : "Sin conexión"}
-              </p>
+          <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-[#1c2b3c] px-3">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPanel("chat")}
+                aria-pressed={panel === "chat"}
+                className={`rounded-md border px-3 py-2 text-xs transition-colors active:scale-[.97] ${
+                  panel === "chat"
+                    ? "border-blue-500/60 bg-[#102039] font-semibold text-white"
+                    : "border-transparent text-slate-300 hover:bg-[#172236]"
+                }`}
+              >
+                Chat ({participants.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanel("participantes")}
+                aria-pressed={panel === "participantes"}
+                className={`rounded-md border px-3 py-2 text-xs transition-colors active:scale-[.97] ${
+                  panel === "participantes"
+                    ? "border-blue-500/60 bg-[#102039] font-semibold text-white"
+                    : "border-transparent text-slate-300 hover:bg-[#172236]"
+                }`}
+              >
+                Participantes ({participants.length})
+              </button>
             </div>
             <button
               type="button"
               onClick={() => setPanel(null)}
-              className="rounded-md px-2 py-1 text-slate-400 hover:bg-[#172236] hover:text-white focus-visible:outline-2 focus-visible:outline-blue-400 lg:hidden"
-              aria-label="Cerrar chat"
+              className="rounded-full border border-[#26384b] px-2.5 py-1 text-slate-300 transition-colors hover:bg-[#172236] hover:text-white focus-visible:outline-2 focus-visible:outline-blue-400"
+              aria-label="Cerrar panel"
             >
               ×
             </button>
           </div>
 
+          {panel === "chat" && (
+            <>
           {historyState === "cargando" ? (
             <div role="status" className="flex flex-1 items-center justify-center gap-3 text-sm text-slate-300">
               <Spinner /> Cargando historial…
@@ -508,7 +650,7 @@ export default function Sala() {
             <div
               ref={scrollRef}
               onScroll={handleScroll}
-              className="relative min-h-0 flex-1 overflow-y-auto px-3 py-3"
+              className="sala-scrollbar-hidden relative min-h-0 flex-1 overflow-y-auto px-3 py-3"
               aria-live="polite"
             >
               {hasMore && (
@@ -520,17 +662,30 @@ export default function Sala() {
                   </Button>
                 </div>
               )}
-              {historyState === "error" && (
-                <div className="mb-3 rounded-lg border border-red-500/20 p-3 text-center">
-                  <p role="alert" className="text-xs text-red-300">{historyError}</p>
-                  <Button variant="secondary" className="mt-2" onClick={() => void loadHistory()}>
+              {historyState === "error" && messages.length === 0 ? (
+                <div className="flex h-full min-h-48 flex-col items-center justify-center px-4 text-center">
+                  <div className="flex size-11 items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-lg font-bold text-red-300">
+                    !
+                  </div>
+                  <h3 className="mt-3 text-sm font-semibold text-white">No pudimos cargar los mensajes</h3>
+                  <p role="alert" className="mt-1 max-w-xs text-xs text-slate-400">{historyError}</p>
+                  <Button variant="secondary" className="mt-4" onClick={() => void loadHistory()}>
                     Reintentar
                   </Button>
                 </div>
-              )}
+              ) : (
+                <>
+                  {historyState === "error" && (
+                    <div className="mb-3 rounded-lg border border-red-500/20 p-3 text-center">
+                      <p role="alert" className="text-xs text-red-300">{historyError}</p>
+                      <Button variant="secondary" className="mt-2" onClick={() => void loadHistory()}>
+                        Reintentar
+                      </Button>
+                    </div>
+                  )}
               {messages.length === 0 && historyState === "listo" ? (
                 <div className="flex h-full min-h-48 flex-col items-center justify-center text-center">
-                  <div className="flex size-11 items-center justify-center rounded-full bg-blue-500/10 text-xl text-blue-300">💬</div>
+                  <div className="flex size-11 items-center justify-center rounded-xl border border-blue-500/20 bg-blue-500/10 text-blue-300"><IconoChat className="size-5" /></div>
                   <h3 className="mt-3 text-sm font-semibold text-white">Aún no hay mensajes</h3>
                   <p className="mt-1 max-w-52 text-xs text-slate-400">Sé la primera persona en iniciar la conversación.</p>
                 </div>
@@ -561,6 +716,8 @@ export default function Sala() {
                   })}
                 </div>
               )}
+                </>
+              )}
             </div>
           )}
 
@@ -582,28 +739,80 @@ export default function Sala() {
                 ref={chatInputRef}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                placeholder="Escribe un mensaje"
-                disabled={connection !== "conectado"}
+                placeholder="Escribe un mensaje al grupo..."
+                readOnly={preview}
+                disabled={!preview && connection !== "conectado"}
                 maxLength={2000}
                 className="min-w-0 flex-1 rounded-md border border-[#344458] bg-[#03111f] px-3 py-2.5 text-sm text-white placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-60"
               />
-              <Button type="submit" className="shrink-0 !px-3" disabled={connection !== "conectado" || !draft.trim() || sending}>
+              <Button type="submit" aria-label="Enviar mensaje" className="shrink-0 !px-3" disabled={preview || connection !== "conectado" || !draft.trim() || sending}>
                 {sending && <Spinner />}
-                Enviar
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                  <path d="m22 2-7 20-4-9-9-4Z" />
+                  <path d="M22 2 11 13" />
+                </svg>
               </Button>
             </div>
+            <div className="mt-1 flex items-center justify-between px-1 text-[10px] text-slate-500">
+              <span>Presiona Enter para enviar</span>
+              <span className={connectionTone}>
+                ● {connectionLabel}
+              </span>
+            </div>
           </form>
+            </>
+          )}
+
+          {panel === "participantes" && (
+            <div className="sala-scrollbar-hidden min-h-0 flex-1 overflow-y-auto p-3">
+              <div className="mb-3 flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
+                <span>En esta sala</span>
+                <span>{participants.length} miembros</span>
+              </div>
+              {participants.length === 0 ? (
+                <div className="flex h-48 flex-col items-center justify-center text-center">
+                  <p className="font-semibold text-white">No hay otros participantes</p>
+                  <p className="mt-1 text-xs text-slate-400">Comparte el ID para invitar compañeros.</p>
+                  <Button className="mt-4" variant="secondary" onClick={() => void copyRoomLink()}>
+                    Copiar enlace
+                  </Button>
+                </div>
+              ) : (
+                <ul className="space-y-2">
+                  {participants.map((participant) => (
+                    <li key={participant.uid} className="flex items-center gap-3 rounded-lg border border-[#1c2b3c] bg-[#111c2f] p-3">
+                      <div
+                        aria-hidden="true"
+                        style={{ backgroundColor: colorParticipante(participant) }}
+                        className="flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
+                      >
+                        {inicialParticipante(participant.displayName)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-white">
+                          {participant.displayName || "Usuario"}
+                          {participant.uid === user?.uid ? " (Tú)" : ""}
+                        </p>
+                        <p className="truncate text-[11px] text-slate-400">
+                          {participant.uid === user?.uid ? "Tú" : "Invitado"}
+                          {owner && participant.uid === user?.uid ? " · Anfitrión" : ""}
+                        </p>
+                      </div>
+                      <IconoMicrofono className={`size-4 shrink-0 ${participant.online ? "text-emerald-400" : "text-slate-500"}`} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </aside>
 
-        <main className="relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-[#1c2b3c] bg-[#0d1c2d]">
+        <main className="relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-[#1c2b3c] bg-[#0d1c2d] md:order-1">
           <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#1c2b3c] px-4">
             <div className="flex items-center gap-2 text-xs text-slate-300">
-              <span className={`size-2 rounded-full ${connection === "conectado" ? "bg-emerald-400" : connection === "reconectando" ? "bg-amber-400" : "bg-red-400"}`} />
-              {connection === "conectado" ? "Conectado" : connection === "reconectando" ? "Reconectando…" : "Sin conexión"}
+              <span className={`size-2 rounded-full ${connectionDotTone}`} />
+              {connectionLabel}
             </div>
-            <button type="button" onClick={() => setPanel("participantes")} className="rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-[#172236] lg:hidden">
-              Participantes ({participants.length})
-            </button>
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 py-6 text-center">
@@ -621,72 +830,69 @@ export default function Sala() {
             </p>
           </div>
 
-          <div className="hidden shrink-0 border-t border-[#1c2b3c] p-3 sm:block">
+          <div className="hidden shrink-0 border-t border-[#1c2b3c] p-3 md:block">
             <div className="flex flex-wrap justify-center gap-2">
-              <button type="button" disabled className="rounded-md border border-[#1c2b3c] px-3 py-2 text-xs text-slate-500">Micrófono</button>
-              <button type="button" disabled className="rounded-md border border-[#1c2b3c] px-3 py-2 text-xs text-slate-500">Cámara</button>
-              <button type="button" disabled className="rounded-md border border-[#1c2b3c] px-3 py-2 text-xs text-slate-500">Compartir pantalla</button>
-              <button type="button" onClick={() => setPanel("chat")} className="rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Chat</button>
-              <button type="button" onClick={() => setPanel("participantes")} className="rounded-md border border-[#1c2b3c] px-3 py-2 text-xs font-semibold text-slate-300">Participantes ({participants.length})</button>
+              <button type="button" disabled title="Próximamente" className="inline-flex items-center gap-2 rounded-md border border-[#26384b] bg-[#172536] px-3 py-2 text-xs text-slate-300 disabled:cursor-not-allowed">
+                <IconoMicrofono className="size-4 text-emerald-400" /> Micrófono
+              </button>
+              <button type="button" disabled title="Próximamente" className="inline-flex items-center gap-2 rounded-md border border-[#26384b] bg-[#172536] px-3 py-2 text-xs text-slate-300 disabled:cursor-not-allowed">
+                <IconoCamaraApagada className="size-4 text-slate-400" /> Cámara
+              </button>
+              <button type="button" disabled title="Próximamente" className="inline-flex items-center gap-2 rounded-md border border-[#26384b] bg-[#172536] px-3 py-2 text-xs text-slate-300 disabled:cursor-not-allowed">
+                <IconoPantalla className="size-4 text-blue-400" /> Compartir pantalla
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanel(panel === "chat" ? null : "chat")}
+                aria-pressed={panel === "chat"}
+                className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs font-semibold transition-colors active:scale-[.97] ${panel === "chat" ? "border-blue-500 bg-blue-600 text-white" : "border-[#26384b] bg-[#172536] text-slate-300 hover:bg-[#21344a]"}`}
+              >
+                <IconoChat className="size-4" /> Chat
+                <span className="rounded-full bg-slate-700 px-1.5 text-[10px]">{participants.length}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanel(panel === "participantes" ? null : "participantes")}
+                aria-pressed={panel === "participantes"}
+                className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs font-semibold transition-colors active:scale-[.97] ${panel === "participantes" ? "border-blue-500 bg-blue-600 text-white" : "border-[#26384b] bg-[#172536] text-slate-300 hover:bg-[#21344a]"}`}
+              >
+                <IconoParticipantes className="size-4" /> Participantes
+                <span className="rounded-full bg-slate-700 px-1.5 text-[10px]">{participants.length}</span>
+              </button>
             </div>
           </div>
         </main>
-
-        {panel === "participantes" && (
-          <aside className="fixed bottom-[5.25rem] right-3 top-[6.25rem] z-40 flex w-[calc(100%-1.5rem)] max-w-sm flex-col rounded-lg border border-[#1c2b3c] bg-[#0d1c2d] shadow-2xl sm:max-w-md xl:static xl:h-full xl:w-auto xl:max-w-none xl:shadow-none">
-            <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#1c2b3c] px-4">
-              <h2 className="text-sm font-semibold text-white">Participantes ({participants.length})</h2>
-              <button type="button" onClick={() => setPanel(null)} className="rounded-md px-2 py-1 text-slate-400 hover:bg-[#172236] hover:text-white" aria-label="Cerrar participantes">×</button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
-              {participants.length === 0 ? (
-                <div className="flex h-48 flex-col items-center justify-center text-center">
-                  <p className="font-semibold text-white">No hay otros participantes</p>
-                  <p className="mt-1 text-xs text-slate-400">Comparte el ID para invitar compañeros.</p>
-                  <Button className="mt-4" variant="secondary" onClick={() => void copyRoomId()}>
-                    Copiar ID
-                  </Button>
-                </div>
-              ) : (
-                <ul className="space-y-2">
-                  {participants.map((participant) => (
-                    <li key={participant.uid} className="flex items-center gap-3 rounded-md border border-[#1c2b3c] bg-[#111c2f] p-3">
-                      <Avatar value="avatar-1" className="size-9" />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-white">
-                          {participant.displayName || "Usuario"}
-                          {participant.uid === user?.uid ? " (Tú)" : ""}
-                        </p>
-                        {owner && participant.uid === user?.uid && <p className="text-[11px] text-blue-300">Anfitrión</p>}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </aside>
-        )}
       </div>
 
-      <nav className="fixed bottom-3 left-1/2 z-20 grid w-[calc(100%-1.5rem)] max-w-md grid-cols-5 gap-1 rounded-lg border border-[#1c2b3c] bg-[#0d1c2d] p-1.5 shadow-xl -translate-x-1/2 sm:left-auto sm:right-4 sm:w-auto sm:max-w-none sm:translate-x-0">
-        <button type="button" disabled title="Próximamente" className="min-w-0 rounded-md px-1 py-2 text-[10px] text-slate-500 sm:px-3 sm:text-xs">Micrófono</button>
-        <button type="button" disabled title="Próximamente" className="min-w-0 rounded-md px-1 py-2 text-[10px] text-slate-500 sm:px-3 sm:text-xs">Cámara</button>
-        <button type="button" disabled title="Próximamente" className="min-w-0 rounded-md px-1 py-2 text-[10px] text-slate-500 sm:px-3 sm:text-xs"><span className="hidden sm:inline">Compartir </span>Pantalla</button>
-        <button
-          type="button"
-          onClick={() => setPanel(panel === "chat" ? null : "chat")}
-          className={`min-w-0 rounded-md px-1 py-2 text-[10px] font-semibold sm:px-3 sm:text-xs ${panel === "chat" ? "bg-blue-600 text-white" : "text-slate-300"}`}
-        >
-          Chat
-        </button>
-        <button
-          type="button"
-          onClick={() => setPanel(panel === "participantes" ? null : "participantes")}
-          className={`min-w-0 rounded-md px-1 py-2 text-[10px] font-semibold sm:px-3 sm:text-xs ${panel === "participantes" ? "bg-blue-600 text-white" : "text-slate-300"}`}
-        >
-          Participantes
-        </button>
-      </nav>
+      {panel === null && (
+        <nav aria-label="Controles de la sala" className="fixed bottom-3 left-1/2 z-20 grid w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 grid-cols-5 gap-1 rounded-lg border border-[#1c2b3c] bg-[#0d1c2d] p-1.5 shadow-xl md:hidden">
+          <button type="button" disabled title="Próximamente" className="flex min-w-0 flex-col items-center gap-1 rounded-md py-1.5 text-[10px] text-slate-400 active:scale-[.97]">
+            <IconoMicrofono className="size-4 text-emerald-400" /><span>Voz</span>
+          </button>
+          <button type="button" disabled title="Próximamente" className="flex min-w-0 flex-col items-center gap-1 rounded-md py-1.5 text-[10px] text-slate-400 active:scale-[.97]">
+            <IconoCamaraApagada className="size-4" /><span>Cámara</span>
+          </button>
+          <button type="button" disabled title="Próximamente" className="flex min-w-0 flex-col items-center gap-1 rounded-md py-1.5 text-[10px] text-slate-400 active:scale-[.97]">
+            <IconoPantalla className="size-4 text-blue-400" /><span>Pantalla</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanel("chat")}
+            className="relative flex min-w-0 flex-col items-center gap-1 rounded-md bg-blue-600 py-1.5 text-[10px] font-semibold text-white transition-colors active:scale-[.97]"
+          >
+            <IconoChat className="size-4" /><span>Chat</span>
+            <span className="absolute right-1 top-0 rounded-full bg-red-500 px-1 text-[9px] leading-3">{participants.length}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanel("participantes")}
+            className="relative flex min-w-0 flex-col items-center gap-1 rounded-md py-1.5 text-[10px] font-semibold text-slate-300 transition-colors hover:bg-[#172236] active:scale-[.97]"
+          >
+            <IconoParticipantes className="size-4 text-blue-400" /><span className="whitespace-nowrap">{participants.length} pers.</span>
+            <span className="absolute right-1 top-0 rounded-full bg-slate-700 px-1 text-[9px] leading-3">{participants.length}</span>
+          </button>
+        </nav>
+      )}
 
       {owner && (
         <>
