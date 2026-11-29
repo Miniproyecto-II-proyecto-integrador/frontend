@@ -465,15 +465,20 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     }
   }
 
-  async function copyRoomLink() {
+  async function copyRoomId() {
     setSuccess("");
+    const roomId = id || (preview ? "ALGEBRA" : "");
+    if (!roomId) {
+      setCopyToast({ tipo: "error", mensaje: "No se pudo copiar el ID de la sala." });
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopyToast({ tipo: "success", mensaje: "Enlace de la sala copiado." });
+      await navigator.clipboard.writeText(roomId);
+      setCopyToast({ tipo: "success", mensaje: "ID de la sala copiado." });
     } catch {
       setCopyToast({
         tipo: "error",
-        mensaje: "No se pudo copiar el enlace. Comprueba los permisos del navegador.",
+        mensaje: "No se pudo copiar el ID. Comprueba los permisos del navegador.",
       });
     }
   }
@@ -543,13 +548,13 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                   <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-slate-500/60" />
                   <button
                     type="button"
-                    onClick={() => void copyRoomLink()}
-                    aria-label="Copiar enlace de la sala"
-                    title="Copiar enlace"
+                    onClick={() => void copyRoomId()}
+                    aria-label="Copiar ID de la sala"
+                    title="Copiar ID"
                     className="inline-flex shrink-0 items-center gap-1.5 px-2 py-1 text-[10px] font-medium text-slate-300 transition-colors hover:bg-[#172236] hover:text-white focus-visible:outline-2 focus-visible:outline-blue-400"
                   >
                     <IconoCopiar className="size-3.5" />
-                    <span>Copiar enlace</span>
+                    <span>Copiar ID</span>
                   </button>
                 </div>
               </div>
@@ -793,8 +798,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 <div className="flex h-48 flex-col items-center justify-center text-center">
                   <p className="font-semibold text-white">No hay otros participantes</p>
                   <p className="mt-1 text-xs text-slate-400">Comparte el ID para invitar compañeros.</p>
-                  <Button className="mt-4" variant="secondary" onClick={() => void copyRoomLink()}>
-                    Copiar enlace
+                  <Button className="mt-4" variant="secondary" onClick={() => void copyRoomId()}>
+                    Copiar ID
                   </Button>
                 </div>
               ) : (
