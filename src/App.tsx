@@ -22,6 +22,9 @@ function App() {
           <Route path="/ingreso" element={<Ingreso />} />
           <Route path="/registro" element={<Registro />} />
           <Route path="/nombre-de-usuario" element={<ElegirUsuario />} />
+          {import.meta.env.DEV && (
+            <Route path="/preview-sala" element={<Sala preview />} />
+          )}
 
           {/* Rutas privadas */}
           <Route element={<PrivateRoute />}>

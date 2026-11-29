@@ -72,3 +72,36 @@ export const IconoCamara = ({ className }: IconProps) => (
     <path d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
   </Icono>
 );
+
+export const IconoMicrofono = ({ className }: IconProps) => (
+  <Icono className={className}>
+    <rect x="9" y="2" width="6" height="12" rx="3" />
+    <path d="M5 10v2a7 7 0 0014 0v-2m-7 9v3m-4 0h8" />
+  </Icono>
+);
+
+export const IconoCamaraApagada = ({ className }: IconProps) => (
+  <Icono className={className}>
+    <path d="m3 3 18 18M10.6 7H14a2 2 0 012 2v1l5-3v10l-3.1-1.9M6 7.5A2 2 0 005 9v8a2 2 0 002 2h9a2 2 0 001.5-.7M9 5h5a2 2 0 012 2v.2" />
+  </Icono>
+);
+
+export const IconoPantalla = ({ className }: IconProps) => (
+  <Icono className={className}>
+    <rect x="3" y="4" width="18" height="13" rx="2" />
+    <path d="M8 21h8m-4-4v4m-2-9 2-2 2 2m-2-2v4" />
+  </Icono>
+);
+
+export const IconoChat = ({ className }: IconProps) => (
+  <Icono className={className}>
+    <path d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8z" />
+  </Icono>
+);
+
+export const IconoCopiar = ({ className }: IconProps) => (
+  <Icono className={className}>
+    <rect x="8" y="8" width="13" height="13" rx="2" />
+    <path d="M16 8V5a2 2 0 00-2-2H5a2 2 0 00-2 2v9a2 2 0 002 2h3" />
+  </Icono>
+);

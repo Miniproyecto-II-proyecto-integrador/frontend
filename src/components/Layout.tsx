@@ -66,6 +66,7 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const authPage = ['/ingreso', '/registro', '/nombre-de-usuario'].includes(location.pathname);
+  const roomPage = location.pathname.startsWith('/salas/') || location.pathname === '/preview-sala';
   const username = profileSummary && user && profileSummary.uid === user.uid
     ? profileSummary.username
     : user?.displayName || user?.email?.split('@')[0] || 'Perfil';
@@ -91,9 +92,9 @@ export default function Layout() {
   }
 
   return (
-    <div className="min-h-screen w-full bg-[#070b14] text-slate-200 flex flex-col font-sans">
+    <div className={`${roomPage ? 'h-[100dvh] min-h-0 overflow-hidden' : 'min-h-screen'} flex w-full flex-col bg-[#070b14] font-sans text-slate-200`}>
       {/* Encabezado / Navegación */}
-      {!authPage && (
+      {!authPage && !roomPage && (
         <header className="w-full border-b border-slate-800/80 bg-[#0b101e] px-4 py-3.5 sm:px-6 lg:px-8">
           <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3 md:gap-4 lg:gap-8">
@@ -218,12 +219,12 @@ export default function Layout() {
       )}
 
       {/* Contenido Principal de cada Ruta */}
-      <main className="flex-1 w-full flex flex-col">
+      <main className="flex w-full min-h-0 flex-1 flex-col">
         <Outlet />
       </main>
 
       {/* Pie de página */}
-      {!authPage && <footer className="w-full bg-[#090d19] border-t border-slate-800/70 py-5 px-6 text-center text-xs text-slate-500">
+      {!authPage && !roomPage && <footer className="w-full bg-[#090d19] border-t border-slate-800/70 py-5 px-6 text-center text-xs text-slate-500">
         &copy; {new Date().getFullYear()} Study Room · Espacio digital de estudio colaborativo
       </footer>}
 
