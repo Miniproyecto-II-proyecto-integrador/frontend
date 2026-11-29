@@ -108,6 +108,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
   const nearBottomRef = useRef(true);
+  const participantJoinPendingRef = useRef(false);
 
   const [roomName, setRoomName] = useState(preview ? "Taller de Álgebra Lineal" : "Sala de estudio");
   const [hostRoom, setHostRoom] = useState<{ id: string; uid: string } | null>(null);
@@ -117,6 +118,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [success, setSuccess] = useState("");
   const [copyToast, setCopyToast] = useState<NotificacionCopia | null>(null);
   const [participants, setParticipants] = useState<Participante[]>(preview ? PARTICIPANTES_PREVIEW : []);
+  const [participantsState, setParticipantsState] = useState<"cargando" | "listo" | "error">(preview ? "listo" : "cargando");
+  const [participantsError, setParticipantsError] = useState("");
   const [panel, setPanel] = useState<"chat" | "participantes" | null>(null);
   const [messages, setMessages] = useState<MensajeUI[]>(preview ? MENSAJES_PREVIEW : []);
   const [historyState, setHistoryState] = useState<"cargando" | "listo" | "error">(preview ? "listo" : "cargando");
@@ -228,12 +231,16 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       if (!realtimeUrl) {
         setConnection("error");
         setRoomError("El servicio de tiempo real no está configurado.");
+        setParticipantsError("El servicio de tiempo real no está configurado.");
+        setParticipantsState("error");
         return;
       }
       const token = await getIdToken();
       if (!token) {
         setConnection("error");
         setRoomError("Tu sesión no es válida. Inicia sesión de nuevo.");
+        setParticipantsError("Tu sesión no es válida. Inicia sesión de nuevo.");
+        setParticipantsState("error");
         return;
       }
       if (!active) return;
@@ -248,11 +255,17 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       socket.on("connect", () => {
         setConnection("conectado");
         setRoomError("");
+        participantJoinPendingRef.current = true;
+        setParticipantsError("");
+        setParticipantsState("cargando");
         socket.emit("room:join", { roomId: id });
       });
 
       socket.on("disconnect", () => {
         setConnection("reconectando");
+        participantJoinPendingRef.current = false;
+        setParticipantsError("Se perdió la sincronización en tiempo real con el servidor de Study Room.");
+        setParticipantsState("error");
       });
 
       socket.io.on("reconnect_attempt", () => setConnection("reconectando"));
@@ -268,6 +281,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         setEditName(payload.roomName);
         setConnection("conectado");
         setParticipants(payload.onlineUsers.map((participant) => ({ ...participant, online: true })));
+        participantJoinPendingRef.current = false;
+        setParticipantsError("");
+        setParticipantsState("listo");
       });
 
       socket.on("room:updated", (payload: { roomId: string; roomName: string }) => {
@@ -284,6 +300,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         setSending(false);
         if (payload.code === "ROOM_NOT_FOUND") {
           salirPorSalaEliminada();
+        } else if (participantJoinPendingRef.current) {
+          participantJoinPendingRef.current = false;
+          setParticipantsError(payload.message || "Se perdió la sincronización en tiempo real con el servidor de Study Room.");
+          setParticipantsState("error");
         }
       });
 
@@ -323,6 +343,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       socket.on("connect_error", () => {
         setConnection("reconectando");
+        participantJoinPendingRef.current = false;
+        setParticipantsError("Se perdió la sincronización en tiempo real con el servidor de Study Room.");
+        setParticipantsState("error");
       });
     }
 
@@ -409,6 +432,24 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     nearBottomRef.current = true;
     setNewMessages(false);
+  }
+
+  function retryParticipants() {
+    const socket = socketRef.current;
+    if (!socket) {
+      setParticipantsError("No se pudo iniciar la conexión con el servidor de Study Room.");
+      setParticipantsState("error");
+      return;
+    }
+
+    participantJoinPendingRef.current = true;
+    setParticipantsError("");
+    setParticipantsState("cargando");
+    if (socket.connected) {
+      socket.emit("room:join", { roomId: id });
+    } else {
+      socket.connect();
+    }
   }
 
   function handleScroll() {
@@ -794,7 +835,34 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 <span>En esta sala</span>
                 <span>{participants.length} miembros</span>
               </div>
-              {participants.length === 0 ? (
+              {participantsState === "cargando" ? (
+                <div role="status" className="flex h-48 flex-col items-center justify-center gap-3 text-sm text-slate-300">
+                  <Spinner />
+                  <span>Cargando participantes…</span>
+                </div>
+              ) : participantsState === "error" ? (
+                <div className="flex h-48 flex-col items-center justify-center px-4 text-center">
+                  <div className="flex size-11 items-center justify-center rounded-full border border-red-500/20 bg-red-500/10 text-red-300">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
+                      <path d="M8.5 8.5a5 5 0 0 1 7 0l1 1M15.5 15.5a5 5 0 0 1-7 0l-1-1" />
+                      <path d="m3 3 18 18M5 12v-.5M19 12v.5" />
+                      <path d="M12 2v2M12 20v2" />
+                    </svg>
+                  </div>
+                  <h3 className="mt-3 text-sm font-semibold text-white">No se pudo cargar la lista de participantes</h3>
+                  <p role="alert" className="mt-1 max-w-xs text-xs text-slate-400">
+                    {participantsError || "Se perdió la sincronización en tiempo real con el servidor de Study Room."}
+                  </p>
+                  <Button variant="secondary" className="mt-4 !py-2 text-xs" onClick={retryParticipants}>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3.5">
+                      <path d="M20 7v5h-5" />
+                      <path d="M4.93 4.93A9 9 0 0 1 20 12M4 17v-5h5" />
+                      <path d="M19.07 19.07A9 9 0 0 1 4 12" />
+                    </svg>
+                    Reintentar sincronización
+                  </Button>
+                </div>
+              ) : participants.length === 0 ? (
                 <div className="flex h-48 flex-col items-center justify-center text-center">
                   <p className="font-semibold text-white">No hay otros participantes</p>
                   <p className="mt-1 text-xs text-slate-400">Comparte el ID para invitar compañeros.</p>
