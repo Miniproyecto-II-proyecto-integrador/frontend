@@ -12,12 +12,14 @@ import {
   type MensajeSala,
   type SalaRespuesta,
 } from "../auth/rooms";
+import Avatar from "../components/Avatar";
 import Button from "../components/Button";
 import Modal from "../components/Modal";
 import Spinner from "../components/Spinner";
 import StatusMessage from "../components/StatusMessage";
 import TextField from "../components/TextField";
 import {
+  IconoCamara,
   IconoCamaraApagada,
   IconoChat,
   IconoCopiar,
@@ -25,6 +27,7 @@ import {
   IconoPantalla,
   IconoParticipantes,
 } from "../components/icons";
+import { useMediosLocales, type Dispositivo, type EstadoMedio } from "../hooks/useMediosLocales";
 
 type MensajeUI = MensajeSala & {
   temporal?: boolean;
@@ -66,6 +69,34 @@ function inicialParticipante(nombre: string) {
   return Array.from(nombre.trim() || "Usuario")[0].toLocaleUpperCase("es-CO");
 }
 
+function BotonMedioLocal({ dispositivo, estado, compacto, onClick }: {
+  dispositivo: Dispositivo;
+  estado: EstadoMedio["estado"];
+  compacto: boolean;
+  onClick: () => void;
+}) {
+  const activo = estado === "activo";
+  const solicitando = estado === "solicitando";
+  const nombre = dispositivo === "camara" ? "Cámara" : "Micrófono";
+  const texto = compacto && dispositivo === "microfono" ? "Voz" : nombre;
+  const Icono = dispositivo === "microfono" ? IconoMicrofono : activo ? IconoCamara : IconoCamaraApagada;
+
+  return (
+    <Button
+      variant={activo ? "primary" : "secondary"}
+      aria-label={texto === "Voz" ? "Voz (micrófono)" : nombre}
+      aria-pressed={activo}
+      aria-busy={solicitando}
+      disabled={solicitando}
+      onClick={onClick}
+      className={compacto ? "min-h-11 min-w-0 !flex-col !gap-1 !px-1 !py-1.5 !text-[10px]" : "min-h-11 !py-2 !text-xs"}
+    >
+      {solicitando ? <Spinner /> : <Icono className="size-4" />}
+      {texto}
+    </Button>
+  );
+}
+
 const PARTICIPANTES_PREVIEW: Participante[] = [
   { uid: "preview-user", displayName: "Alejandro Ruiz", online: true },
   { uid: "preview-elena", displayName: "Elena Morales", online: true },
@@ -102,7 +133,10 @@ const MENSAJES_PREVIEW: MensajeUI[] = [
 export default function Sala({ preview = false }: { preview?: boolean }) {
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const { user, getIdToken } = useAuth();
+  const { user, getIdToken, profileSummary } = useAuth();
+  const claveMedios = preview || (id && user) ? JSON.stringify([preview, id, user?.uid]) : null;
+  const { camara, microfono, alternar, liberarTodos } = useMediosLocales(claveMedios);
+  const videoLocalRef = useRef<HTMLVideoElement>(null);
 
   const socketRef = useRef<Socket | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -141,6 +175,13 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [deletingRoom, setDeletingRoom] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const leavingRoomRef = useRef(false);
+
+  useEffect(() => {
+    const video = videoLocalRef.current;
+    if (!video || camara.estado !== "activo") return;
+    video.srcObject = camara.stream;
+    return () => { video.srcObject = null; };
+  }, [camara]);
 
   useEffect(() => {
     document.title = preview ? "Vista previa de sala | Study Room" : "Sala | Study Room";
@@ -182,6 +223,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   function salirPorSalaEliminada() {
     if (leavingRoomRef.current) return;
     leavingRoomRef.current = true;
+    liberarTodos();
     socketRef.current?.disconnect();
     setMessages([]);
     setDraft("");
@@ -495,6 +537,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     setDeleteError("");
     try {
       await deleteRoom(id);
+      liberarTodos();
       navigate("/panel", { replace: true, state: { roomDeleted: true, deletedByOwner: true } });
     } catch (error) {
       setDeleteError(
@@ -525,6 +568,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }
 
   function leaveRoom() {
+    liberarTodos();
     const socket = socketRef.current;
     if (socket?.connected) socket.emit("room:leave", { roomId: id });
     socket?.disconnect();
@@ -552,6 +596,23 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const connectionDotTone =
     connection === "conectado" ? "bg-emerald-400" :
     connection === "error" ? "bg-red-400" : "bg-amber-400";
+  const perfilLocal = profileSummary && user?.uid === profileSummary.uid ? profileSummary : null;
+  const nombreLocal = perfilLocal?.username || user?.displayName || (preview ? PARTICIPANTES_PREVIEW[0].displayName : "Tú");
+  const avatarLocal = perfilLocal?.avatar || user?.photoURL;
+  const medios = { camara, microfono };
+  const botonesMedios = (compacto = false) => (["microfono", "camara"] as const).map((dispositivo) => (
+    <BotonMedioLocal
+      key={dispositivo}
+      dispositivo={dispositivo}
+      estado={medios[dispositivo].estado}
+      compacto={compacto}
+      onClick={() => void alternar(dispositivo)}
+    />
+  ));
+  const erroresMedios = (["camara", "microfono"] as const).flatMap((dispositivo) => {
+    const medio = medios[dispositivo];
+    return medio.estado === "error" ? [<StatusMessage key={dispositivo} type="error">{medio.mensaje}</StatusMessage>] : [];
+  });
 
   return (
     <section className="sala-page flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-[#07111f]">
@@ -705,6 +766,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               ×
             </button>
           </div>
+
+          <div className="flex shrink-0 flex-wrap gap-2 border-b border-[#1c2b3c] p-2 md:hidden">
+            {botonesMedios()}
+          </div>
+          {erroresMedios.length > 0 && (
+            <div className="max-h-[28dvh] shrink-0 space-y-2 overflow-y-auto p-2 md:hidden">
+              {erroresMedios}
+            </div>
+          )}
 
           {panel === "chat" && (
             <>
@@ -908,29 +978,36 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             </div>
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 py-6 text-center">
-            <div className="flex size-14 items-center justify-center rounded-lg border border-[#1c2b3c] bg-[#051424]">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-7 text-blue-400">
-                <rect x="3" y="5" width="15" height="12" rx="2" />
-                <path d="m18 10 3-2v8l-3-2" />
-                <path d="M8 9h.01M12 9h.01" />
-              </svg>
+          <div className="flex min-h-0 flex-1 flex-col items-center gap-2 px-3 py-3 text-center">
+            <div className="flex min-h-0 w-full max-w-2xl flex-1 items-center justify-center">
+              {camara.estado === "activo" ? (
+                <video ref={videoLocalRef} autoPlay muted playsInline aria-label="Vista previa de tu cámara" className="h-full min-h-0 w-full rounded-lg bg-[#051424] object-contain" />
+              ) : avatarLocal ? (
+                <Avatar value={avatarLocal} className="size-12 sm:size-16" />
+              ) : (
+                <span aria-hidden="true" className="flex size-12 items-center justify-center rounded-full bg-[#172536] text-lg font-semibold text-white sm:size-16">
+                  {inicialParticipante(nombreLocal)}
+                </span>
+              )}
             </div>
-            <p className="mt-3 text-[10px] font-semibold uppercase tracking-widest text-blue-300">Área de estudio colaborativo</p>
-            <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Área de colaboración y video</h2>
-            <p className="mt-2 max-w-xl text-xs leading-relaxed text-slate-400 sm:text-sm">
-              La cuadrícula de video y estados de cámara/micrófono de participantes estará disponible próximamente.
+            <h2 className="w-full shrink-0 truncate text-sm font-semibold text-white">
+              {nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`}
+            </h2>
+            <p role="status" className="shrink-0 text-xs text-slate-400">
+              {camara.estado === "solicitando" ? "Solicitando cámara…" : camara.estado === "activo" ? "Cámara encendida" : "Cámara apagada"}
+              {" · "}
+              {microfono.estado === "solicitando" ? "Solicitando micrófono…" : microfono.estado === "activo" ? "Micrófono encendido" : "Micrófono apagado"}
             </p>
+            {erroresMedios.length > 0 && (
+              <div className={`max-h-[32dvh] w-full max-w-2xl shrink-0 space-y-2 overflow-y-auto text-left ${panel ? "hidden md:block" : ""}`}>
+                {erroresMedios}
+              </div>
+            )}
           </div>
 
           <div className="hidden shrink-0 border-t border-[#1c2b3c] p-3 md:block">
             <div className="flex flex-wrap justify-center gap-2">
-              <button type="button" disabled title="Próximamente" className="inline-flex items-center gap-2 rounded-md border border-[#26384b] bg-[#172536] px-3 py-2 text-xs text-slate-300 disabled:cursor-not-allowed">
-                <IconoMicrofono className="size-4 text-emerald-400" /> Micrófono
-              </button>
-              <button type="button" disabled title="Próximamente" className="inline-flex items-center gap-2 rounded-md border border-[#26384b] bg-[#172536] px-3 py-2 text-xs text-slate-300 disabled:cursor-not-allowed">
-                <IconoCamaraApagada className="size-4 text-slate-400" /> Cámara
-              </button>
+              {botonesMedios()}
               <button type="button" disabled title="Próximamente" className="inline-flex items-center gap-2 rounded-md border border-[#26384b] bg-[#172536] px-3 py-2 text-xs text-slate-300 disabled:cursor-not-allowed">
                 <IconoPantalla className="size-4 text-blue-400" /> Compartir pantalla
               </button>
@@ -959,12 +1036,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       {panel === null && (
         <nav aria-label="Controles de la sala" className="fixed bottom-3 left-1/2 z-20 grid w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 grid-cols-5 gap-1 rounded-lg border border-[#1c2b3c] bg-[#0d1c2d] p-1.5 shadow-xl md:hidden">
-          <button type="button" disabled title="Próximamente" className="flex min-w-0 flex-col items-center gap-1 rounded-md py-1.5 text-[10px] text-slate-400 active:scale-[.97]">
-            <IconoMicrofono className="size-4 text-emerald-400" /><span>Voz</span>
-          </button>
-          <button type="button" disabled title="Próximamente" className="flex min-w-0 flex-col items-center gap-1 rounded-md py-1.5 text-[10px] text-slate-400 active:scale-[.97]">
-            <IconoCamaraApagada className="size-4" /><span>Cámara</span>
-          </button>
+          {botonesMedios(true)}
           <button type="button" disabled title="Próximamente" className="flex min-w-0 flex-col items-center gap-1 rounded-md py-1.5 text-[10px] text-slate-400 active:scale-[.97]">
             <IconoPantalla className="size-4 text-blue-400" /><span>Pantalla</span>
           </button>
