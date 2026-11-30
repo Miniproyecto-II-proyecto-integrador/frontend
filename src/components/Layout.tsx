@@ -92,7 +92,7 @@ export default function Layout() {
   }
 
   return (
-    <div className={`${roomPage ? 'h-[100dvh] min-h-0 overflow-hidden' : 'min-h-screen'} flex w-full flex-col bg-[#070b14] font-sans text-slate-200`}>
+    <div className={`${roomPage ? 'h-[100dvh] min-h-0 overflow-hidden' : 'min-h-screen'} w-full bg-[#070b14] text-slate-200 flex flex-col font-sans`}>
       {/* Encabezado / Navegación */}
       {!authPage && !roomPage && (
         <header className="w-full border-b border-slate-800/80 bg-[#0b101e] px-4 py-3.5 sm:px-6 lg:px-8">
@@ -219,7 +219,7 @@ export default function Layout() {
       )}
 
       {/* Contenido Principal de cada Ruta */}
-      <main className="flex w-full min-h-0 flex-1 flex-col">
+      <main className={`flex-1 w-full flex flex-col${roomPage ? ' min-h-0' : ''}`}>
         <Outlet />
       </main>
 
