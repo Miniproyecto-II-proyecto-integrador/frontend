@@ -19,6 +19,7 @@ type Par = {
 
 const TIPOS = ["audio", "video"] as const;
 const MAX_SENALES_EN_ESPERA = 128;
+const TIMEOUT_SENALES_INICIALES_MS = 10_000;
 export const ERRORES_MULTIMEDIA = new Set([
   "INVALID_MEDIA_STATE", "TOO_MANY_PENDING_MEDIA_STATES",
   "INVALID_SIGNAL", "INVALID_SIGNAL_TARGET", "TOO_MANY_PENDING_SIGNALS",
@@ -41,6 +42,8 @@ function gestionarLlamada(
   let iceServers: RTCIceServer[] | undefined;
   let listaInicial: Set<string> | undefined;
   let admitido = false;
+  let ingresoConfirmado = false;
+  let timeoutSenales: number | undefined;
   let publicado: string | undefined;
 
   function mostrar() {
@@ -67,7 +70,10 @@ function gestionarLlamada(
   }
 
   function reiniciar() {
+    window.clearTimeout(timeoutSenales);
+    timeoutSenales = undefined;
     admitido = false;
+    ingresoConfirmado = false;
     for (const par of pares.values()) cerrarPar(par);
     iceServers = undefined;
     listaInicial = undefined;
@@ -148,6 +154,37 @@ function gestionarLlamada(
     socket.emit("media:state", { roomId, ...estado });
   }
 
+  function intentarAdmitir() {
+    if (!ingresoConfirmado || admitido) return;
+    if (typeof RTCPeerConnection === "undefined") {
+      mostrarError("El audio y video no están disponibles en esta conexión. Puedes seguir usando el chat.");
+      return;
+    }
+    if (iceServers === undefined || listaInicial === undefined) {
+      if (timeoutSenales === undefined) {
+        timeoutSenales = window.setTimeout(() => {
+          timeoutSenales = undefined;
+          if (!admitido) {
+            mostrarError("El audio y video tardaron demasiado en estar disponibles. Puedes seguir usando el chat.");
+          }
+        }, TIMEOUT_SENALES_INICIALES_MS);
+      }
+      return;
+    }
+
+    window.clearTimeout(timeoutSenales);
+    timeoutSenales = undefined;
+    admitido = true;
+    mostrarError("");
+    mostrar();
+    publicarMedios();
+    procesarSenalesPrevias();
+    for (const socketId of listaInicial) {
+      const par = pares.get(socketId);
+      if (par) ofertar(par);
+    }
+  }
+
   function emitirDescripcion(par: Par, pc: RTCPeerConnection) {
     const descripcion = pc.localDescription;
     if (descripcion?.type === "offer" || descripcion?.type === "answer") {
@@ -224,7 +261,9 @@ function gestionarLlamada(
   }
 
   const alRecibirIce = (payload: { roomId: string; iceServers: RTCIceServer[] }) => {
-    if (payload.roomId === roomId) iceServers = payload.iceServers;
+    if (payload.roomId !== roomId) return;
+    iceServers = payload.iceServers;
+    if (ingresoConfirmado && !admitido) intentarAdmitir();
   };
   const alRecibirPares = (payload: { roomId: string; peers: ConexionRemota[] }) => {
     if (payload.roomId !== roomId) return;
@@ -235,6 +274,8 @@ function gestionarLlamada(
     if (admitido) {
       mostrar();
       procesarSenalesPrevias();
+    } else if (ingresoConfirmado) {
+      intentarAdmitir();
     }
   };
   const alEntrarPar = ({ roomId: sala, ...identidad }: { roomId: string } & ConexionRemota) => {
@@ -270,20 +311,9 @@ function gestionarLlamada(
     if (admitido) mostrar();
   };
   const alConfirmarIngreso = (payload: { roomId: string }) => {
-    if (payload.roomId !== roomId || admitido) return;
-    if (typeof RTCPeerConnection === "undefined" || iceServers === undefined || listaInicial === undefined) {
-      mostrarError("El audio y video no están disponibles en esta conexión. Puedes seguir usando el chat.");
-      return;
-    }
-    admitido = true;
-    mostrarError("");
-    mostrar();
-    publicarMedios();
-    procesarSenalesPrevias();
-    for (const socketId of listaInicial) {
-      const par = pares.get(socketId);
-      if (par) ofertar(par);
-    }
+    if (payload.roomId !== roomId || ingresoConfirmado) return;
+    ingresoConfirmado = true;
+    intentarAdmitir();
   };
   const alCerrarSala = (payload: { roomId: string }) => {
     if (payload.roomId === roomId) cancelarConexion();

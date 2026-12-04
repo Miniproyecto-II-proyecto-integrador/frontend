@@ -78,6 +78,7 @@ function agruparEstado(estados: (boolean | null)[]) {
 }
 
 const DISPOSITIVOS = ["microfono", "camara"] as const;
+const TIMEOUT_CONEXION_MS = 10_000;
 const ANCHO_MINIMO_TARJETA = 240;
 const ANCHO_MAXIMO_TARJETA = 1024;
 const PROPORCION_TARJETA = 16 / 9;
@@ -244,6 +245,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [hostRoom, setHostRoom] = useState<{ id: string; uid: string } | null>(null);
   const owner = !preview && hostRoom?.id === id && hostRoom?.uid === user?.uid;
   const [connection, setConnection] = useState<"conectando" | "conectado" | "reconectando" | "error">(preview ? "conectado" : "conectando");
+  const [connectionFailure, setConnectionFailure] = useState<"conexion" | "ingreso" | null>(null);
   const [distribucionCuadricula, setDistribucionCuadricula] = useState<DistribucionCuadricula>({
     columnas: 1,
     ancho: ANCHO_MINIMO_TARJETA,
@@ -424,13 +426,33 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     let active = true;
     let liberarWebRTC: (() => void) | undefined;
     let reintento: number | undefined;
+    let tiempoConexion: number | undefined;
+    let tiempoIngreso: number | undefined;
+    let tiempoToken: number | undefined;
 
-    function indicarError(message: string) {
+    function cancelarTiempoConexion() {
+      window.clearTimeout(tiempoConexion);
+      tiempoConexion = undefined;
+    }
+
+    function cancelarTiempoIngreso() {
+      window.clearTimeout(tiempoIngreso);
+      tiempoIngreso = undefined;
+    }
+
+    function indicarError(
+      message: string,
+      tipo: "conexion" | "ingreso" = "conexion",
+      preservarParticipantes = false,
+    ) {
       participantJoinPendingRef.current = false;
       setRoomError(message);
-      setParticipantsError(message);
-      setParticipantsState("error");
+      setConnectionFailure(tipo);
       setConnection("error");
+      if (!preservarParticipantes) {
+        setParticipantsError(message);
+        setParticipantsState("error");
+      }
     }
 
     function marcarMensajePendiente() {
@@ -444,14 +466,32 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         indicarError("El servicio de tiempo real no está configurado.");
         return;
       }
-      const token = await getIdToken().catch(() => null);
+      let tokenTimedOut = false;
+      const token = await Promise.race([
+        getIdToken().catch(() => null),
+        new Promise<null>((resolve) => {
+          tiempoToken = window.setTimeout(() => {
+            tokenTimedOut = true;
+            resolve(null);
+          }, TIMEOUT_CONEXION_MS);
+        }),
+      ]);
+      window.clearTimeout(tiempoToken);
+      tiempoToken = undefined;
       if (!active || leavingRoomRef.current) return;
-      if (!token) return indicarError("Tu sesión no es válida. Inicia sesión de nuevo.");
+      if (!token) {
+        return indicarError(
+          tokenTimedOut
+            ? "La validación de tu sesión tardó demasiado. Inténtalo nuevamente."
+            : "Tu sesión no es válida. Inicia sesión de nuevo.",
+        );
+      }
 
       const socket: SocketSala = io(realtimeUrl, {
         autoConnect: false,
         auth: { token },
         transports: ["websocket", "polling"],
+        timeout: TIMEOUT_CONEXION_MS,
       });
       socketRef.current = socket;
       liberarWebRTC = vincularWebRTC(socket, id);
@@ -467,20 +507,65 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         reintento = undefined;
       }
 
+      function programarTimeoutConexion() {
+        cancelarTiempoConexion();
+        tiempoConexion = window.setTimeout(() => {
+          tiempoConexion = undefined;
+          if (!active || leavingRoomRef.current || socket.connected) return;
+          indicarError(
+            "Comprueba tu conexión a Internet e inténtalo nuevamente.",
+            "conexion",
+            algunaAdmision,
+          );
+        }, TIMEOUT_CONEXION_MS);
+      }
+
+      function programarTimeoutIngreso() {
+        cancelarTiempoIngreso();
+        tiempoIngreso = window.setTimeout(() => {
+          tiempoIngreso = undefined;
+          if (!active || leavingRoomRef.current || !participantJoinPendingRef.current) return;
+          participantJoinPendingRef.current = false;
+          indicarError(
+            "La sala no confirmó el ingreso a tiempo. Comprueba tu conexión e inténtalo nuevamente.",
+            "ingreso",
+            algunaAdmision,
+          );
+        }, TIMEOUT_CONEXION_MS);
+      }
+
       function solicitarIngreso() {
         if (!active || leavingRoomRef.current || !socket.connected || participantJoinPendingRef.current || admisionActual) return;
+        cancelarTiempoConexion();
         setConnection(algunaAdmision ? "reconectando" : "conectando");
+        setConnectionFailure(null);
         setRoomError("");
         participantJoinPendingRef.current = true;
-        setParticipantsError("");
-        setParticipantsState("cargando");
+        if (!algunaAdmision) {
+          setParticipantsError("");
+          setParticipantsState("cargando");
+        }
+        programarTimeoutIngreso();
         socket.emit("room:join", { roomId: id });
       }
 
       function reintentar() {
         if (!active || leavingRoomRef.current || renovando) return;
-        if (socket.connected) solicitarIngreso();
-        else socket.connect();
+        cancelarTiempoIngreso();
+        cancelarTiempoConexion();
+        setRoomError("");
+        setConnectionFailure(null);
+        setConnection(algunaAdmision ? "reconectando" : "conectando");
+        if (!algunaAdmision) {
+          setParticipantsError("");
+          setParticipantsState("cargando");
+        }
+        if (socket.connected) {
+          solicitarIngreso();
+        } else {
+          programarTimeoutConexion();
+          if (!socket.active) socket.connect();
+        }
       }
 
       function programarReintento() {
@@ -495,20 +580,48 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       async function renovarSesion() {
         if (renovando || !active || leavingRoomRef.current) return;
         cancelarReintento();
-        socket.disconnect();
-        if (renovacionIntentada) return indicarError("Tu sesión no es válida. Inicia sesión de nuevo.");
+        cancelarTiempoConexion();
+        cancelarTiempoIngreso();
+        if (renovacionIntentada) {
+          return indicarError("Tu sesión no es válida. Inicia sesión de nuevo.", "conexion", algunaAdmision);
+        }
         renovacionIntentada = true;
         renovando = true;
+        socket.disconnect();
         setConnection("reconectando");
+        let tokenTimedOut = false;
         try {
-          const vigente = await user?.getIdToken(true);
+          const vigente = await Promise.race([
+            user?.getIdToken(true) ?? Promise.resolve(null),
+            new Promise<null>((resolve) => {
+              tiempoToken = window.setTimeout(() => {
+                tokenTimedOut = true;
+                resolve(null);
+              }, TIMEOUT_CONEXION_MS);
+            }),
+          ]);
+          window.clearTimeout(tiempoToken);
+          tiempoToken = undefined;
           if (!active || leavingRoomRef.current) return;
-          if (!vigente) return indicarError("Tu sesión no es válida. Inicia sesión de nuevo.");
+          if (!vigente) {
+            return indicarError(
+              tokenTimedOut
+                ? "La validación de tu sesión tardó demasiado. Inténtalo nuevamente."
+                : "Tu sesión no es válida. Inicia sesión de nuevo.",
+              "conexion",
+              algunaAdmision,
+            );
+          }
           socket.auth = { token: vigente };
+          programarTimeoutConexion();
           socket.connect();
         } catch {
-          if (active && !leavingRoomRef.current) indicarError("No pudimos renovar tu sesión. Inicia sesión de nuevo.");
+          if (active && !leavingRoomRef.current) {
+            indicarError("No pudimos renovar tu sesión. Inicia sesión de nuevo.", "conexion", algunaAdmision);
+          }
         } finally {
+          window.clearTimeout(tiempoToken);
+          tiempoToken = undefined;
           renovando = false;
         }
       }
@@ -519,26 +632,39 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         reintentar();
       };
 
-      socket.on("connect", solicitarIngreso);
+      socket.on("connect", () => {
+        cancelarTiempoConexion();
+        solicitarIngreso();
+      });
 
       socket.on("disconnect", () => {
         admisionActual = false;
         setAvisoPresencia(null);
         if (leavingRoomRef.current) return;
-        setConnection("reconectando");
+        cancelarTiempoIngreso();
         participantJoinPendingRef.current = false;
         marcarMensajePendiente();
-        setParticipantsError("Se perdió la sincronización en tiempo real con el servidor de Study Room.");
-        setParticipantsState("error");
+        setConnection(algunaAdmision ? "reconectando" : "conectando");
+        setConnectionFailure(null);
+        setRoomError("");
+        if (!algunaAdmision) {
+          setParticipantsError("");
+          setParticipantsState("cargando");
+        }
+        if (!renovando) programarTimeoutConexion();
       });
 
       socket.on("room:joined", (payload) => {
         if (payload.roomId !== id || leavingRoomRef.current) return;
+        cancelarTiempoConexion();
+        cancelarTiempoIngreso();
         const desde = Date.now();
         setInicioSesion((actual) => actual?.id === id ? actual : { id, desde });
         setRoomName(payload.roomName);
         setEditName(payload.roomName);
         setConnection("conectado");
+        setConnectionFailure(null);
+        setRoomError("");
         setParticipants(payload.onlineUsers.map((participant) => ({ ...participant, online: true })));
         participantJoinPendingRef.current = false;
         setParticipantsError("");
@@ -564,11 +690,17 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           return;
         }
         if (payload.code === "ROOM_NOT_FOUND") {
+          cancelarTiempoIngreso();
           salirPorSalaEliminada();
         } else if (payload.code === "INVALID_TOKEN") {
+          cancelarTiempoIngreso();
           void renovarSesion();
         } else if (participantJoinPendingRef.current) {
-          indicarError(payload.message || "Se perdió la sincronización en tiempo real con el servidor de Study Room.");
+          cancelarTiempoIngreso();
+          const mensaje = payload.code === "AUTH_UNAVAILABLE"
+            ? "El servicio de tiempo real no está disponible. Inténtalo nuevamente."
+            : payload.message || "No pudimos ingresar a la sala.";
+          indicarError(mensaje, "ingreso", algunaAdmision);
           if (payload.code === "AUTH_UNAVAILABLE") programarReintento();
         } else {
           marcarMensajePendiente();
@@ -624,11 +756,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           void renovarSesion();
           return;
         }
-        indicarError("No pudimos conectar con el servicio de tiempo real.");
-        if (socket.active) setConnection("reconectando");
-        else if (error.message === "AUTH_UNAVAILABLE") programarReintento();
+        if (error.message === "AUTH_UNAVAILABLE") programarReintento();
       });
 
+      programarTimeoutConexion();
       socket.connect();
     }
 
@@ -636,6 +767,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     return () => {
       active = false;
       window.clearTimeout(reintento);
+      window.clearTimeout(tiempoToken);
+      cancelarTiempoConexion();
+      cancelarTiempoIngreso();
       reintentarIngresoRef.current = null;
       participantJoinPendingRef.current = false;
       liberarWebRTC?.();
@@ -723,9 +857,14 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
   function retryParticipants() {
     if (!reintentarIngresoRef.current) {
-      setConnection("conectando");
-      setParticipantsState("cargando");
+      const yaIngreso = inicioSesion?.id === id;
+      setConnection(yaIngreso ? "reconectando" : "conectando");
+      setConnectionFailure(null);
       setRoomError("");
+      if (!yaIngreso) {
+        setParticipantsError("");
+        setParticipantsState("cargando");
+      }
       setIntentoConexion((intento) => intento + 1);
       return;
     }
@@ -1023,11 +1162,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             </div>}
             {success && <StatusMessage type="success">{success}</StatusMessage>}
             {admitido && (connection === "reconectando" || connection === "error") && (
-              <div role="status" className={`flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}>
-                <IconoSalaUX nombre={connection === "error" ? "wifi_off" : "refresh"} />
+              <div role={connection === "error" ? "alert" : "status"} className={`flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}>
+                {connection === "error" ? <IconoSalaUX nombre="wifi_off" /> : <Spinner />}
                 <div className="min-w-0 flex-1">
-                  <strong>{connection === "error" ? "Se perdió la conexión con la sala" : "Reconectando…"}</strong>
-                  <p className="text-xs">{connection === "error" ? "El chat previo sigue disponible." : "Restableciendo la conexión de audio, video y chat con la sala."}</p>
+                  <strong>{connection === "error"
+                    ? connectionFailure === "ingreso" ? "No pudimos ingresar a la sala" : "No pudimos conectar con el servidor de tiempo real"
+                    : "Se perdió la conexión. Intentando reconectar…"}</strong>
+                  <p className="text-xs">{connection === "error"
+                    ? `${roomError || "Comprueba tu conexión a Internet e inténtalo nuevamente."} El chat previo sigue disponible.`
+                    : "Conservamos los mensajes disponibles mientras intentamos restablecer la conexión."}</p>
                 </div>
                 {connection === "error" && <Button onClick={retryParticipants} className="!bg-red-700 !px-2 !py-1">Reintentar</Button>}
               </div>
@@ -1050,13 +1193,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <section aria-label="Estado de la sala" className="grid min-h-48 flex-1 place-items-center rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-5 text-center">
                 {connection === "error" ? <div role="alert" className="space-y-2">
                   <IconoSalaUX nombre="wifi_off" className="text-red-300" />
-                  <h2 className="text-base font-bold text-white">Error al cargar la sala</h2>
-                  <p className="text-sm text-slate-300">{roomError}</p>
+                  <h2 className="text-base font-bold text-white">{connectionFailure === "ingreso"
+                    ? "No pudimos ingresar a la sala"
+                    : "No pudimos conectar con el servidor de tiempo real"}</h2>
+                  <p className="text-sm text-slate-300">{roomError || "Comprueba tu conexión a Internet e inténtalo nuevamente."}</p>
                   <Button onClick={retryParticipants}>Reintentar</Button>
                 </div> : <div role="status" className="space-y-2">
                   <Spinner />
-                  <h2 className="text-base font-bold text-white">Cargando la sala…</h2>
-                  <p className="text-sm text-slate-300">Conectando participantes y chat.</p>
+                  <h2 className="text-base font-bold text-white">Conectando con el servidor de tiempo real…</h2>
+                  <p className="text-sm text-slate-300">Esperando la confirmación de ingreso a la sala.</p>
                 </div>}
               </section>
             ) : (
@@ -1145,6 +1290,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <IconoSalaUX nombre="close" />
             </button>
           </div>
+
+          {(connection === "reconectando" || connection === "error") && (
+            <div role={connection === "error" ? "alert" : "status"} className={`mx-3 mt-2 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border p-2 text-xs md:hidden ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}>
+              <span className="min-w-0 flex-1">{connection === "error"
+                ? `${connectionFailure === "ingreso" ? "No pudimos ingresar a la sala." : "No pudimos conectar con el servidor de tiempo real."} ${roomError || "Comprueba tu conexión a Internet e inténtalo nuevamente."}`
+                : "Se perdió la conexión. Intentando reconectar…"}</span>
+              {connection === "error" && <Button onClick={retryParticipants} className="!bg-red-700 !px-2 !py-1 !text-xs">Reintentar</Button>}
+            </div>
+          )}
 
           {panel === "chat" && (
             <>
