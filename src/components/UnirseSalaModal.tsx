@@ -9,7 +9,7 @@ import Spinner from "./Spinner";
 import StatusMessage from "./StatusMessage";
 import TextField from "./TextField";
 
-const TIMEOUT_CONEXION_MS = 10_000;
+const TIMEOUT_CONEXION_MS = 30_000;
 
 type Props = {
   open: boolean;

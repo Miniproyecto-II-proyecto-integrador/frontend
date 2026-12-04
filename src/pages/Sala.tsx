@@ -78,7 +78,7 @@ function agruparEstado(estados: (boolean | null)[]) {
 }
 
 const DISPOSITIVOS = ["microfono", "camara"] as const;
-const TIMEOUT_CONEXION_MS = 10_000;
+const TIMEOUT_CONEXION_MS = 30_000;
 const ANCHO_MINIMO_TARJETA = 240;
 const ANCHO_MAXIMO_TARJETA = 1024;
 const PROPORCION_TARJETA = 16 / 9;
