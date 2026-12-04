@@ -1085,28 +1085,28 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                     const own = ownMessage(message);
                     const avatarAutor = message.senderUid && message.senderUid === user?.uid ? avatarLocal : null;
                     return (
-                      <article key={message.id} className="flex items-start gap-2" aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
+                      <article key={message.id} className={`flex items-start gap-2 ${own ? "flex-row-reverse" : ""}`} aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
                         {avatarAutor ? <Avatar value={avatarAutor} className="size-7 shrink-0" /> : (
                           <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-xs font-bold text-white"
                             style={{ backgroundColor: colorParticipante({ uid: message.senderUid ?? "", displayName: message.senderName, online: true }) }}>
                             {inicialParticipante(own ? nombreLocal : message.senderName)}
                           </span>
                         )}
-                        <div className="min-w-0 flex-1">
-                          <div className="mb-1 flex items-center gap-2 text-xs">
-                            <span className="font-semibold text-white">{own ? (nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`) : message.senderName || "Usuario eliminado"}</span>
+                        <div className={`flex min-w-0 max-w-[85%] flex-col ${own ? "items-end" : "items-start"}`}>
+                          <div className="mb-1 flex max-w-full items-baseline gap-2 text-xs">
+                            <span className="min-w-0 wrap-anywhere font-semibold text-white">{own ? (nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`) : message.senderName || "Usuario eliminado"}</span>
                             <time className="ml-auto shrink-0 font-mono text-[10px] text-slate-400" dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
                           </div>
-                          <div className="rounded-md border border-[var(--sala-borde)] bg-[var(--sala-control)] px-2.5 py-2 text-slate-200">
-                          <p className="break-words whitespace-pre-wrap text-[13px] leading-relaxed">{message.content}</p>
-                          {message.estado === "enviando" && <p className="mt-1 text-[11px] text-blue-100">Enviando…</p>}
-                          {message.estado === "fallido" && (
-                            <div className="mt-1 flex items-center gap-2 text-[11px]">
-                              <span>No enviado</span>
-                              <button type="button" className="underline" onClick={() => retryMessage(message)}>Reintentar</button>
-                            </div>
-                          )}
-                        </div>
+                          <div className={`max-w-full rounded-md border px-2.5 py-2 text-slate-200 ${own ? "border-blue-500/30 bg-blue-950/60" : "border-[var(--sala-borde)] bg-[var(--sala-control)]"}`}>
+                            <p className="whitespace-pre-wrap wrap-anywhere text-[13px] leading-relaxed">{message.content}</p>
+                            {message.estado === "enviando" && <p className="mt-1 text-[11px] text-blue-100">Enviando…</p>}
+                            {message.estado === "fallido" && (
+                              <div className="mt-1 flex items-center gap-2 text-[11px]">
+                                <span>No enviado</span>
+                                <button type="button" className="underline" onClick={() => retryMessage(message)}>Reintentar</button>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </article>
                     );
