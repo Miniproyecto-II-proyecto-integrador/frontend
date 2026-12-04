@@ -9,6 +9,8 @@ import Spinner from "./Spinner";
 import StatusMessage from "./StatusMessage";
 import TextField from "./TextField";
 
+const TIMEOUT_CONEXION_MS = 30_000;
+
 type Props = {
   open: boolean;
   onClose: () => void;
@@ -18,6 +20,7 @@ export default function UnirseSalaModal({ open, onClose }: Props) {
   const { getIdToken } = useAuth();
   const navigate = useNavigate();
   const socketRef = useRef<Socket | null>(null);
+  const timeoutRef = useRef<number | undefined>(undefined);
   const [roomId, setRoomId] = useState("");
   const [error, setError] = useState("");
   const [connecting, setConnecting] = useState(false);
@@ -25,6 +28,8 @@ export default function UnirseSalaModal({ open, onClose }: Props) {
 
   useEffect(() => {
     if (!open) {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = undefined;
       socketRef.current?.disconnect();
       socketRef.current = null;
     }
@@ -32,7 +37,9 @@ export default function UnirseSalaModal({ open, onClose }: Props) {
 
   useEffect(
     () => () => {
+      window.clearTimeout(timeoutRef.current);
       socketRef.current?.disconnect();
+      socketRef.current = null;
     },
     [],
   );
@@ -61,20 +68,80 @@ export default function UnirseSalaModal({ open, onClose }: Props) {
     }
 
     setConnecting(true);
+    let tokenTimedOut = false;
     try {
-      const token = await getIdToken();
-      if (!token) throw new Error("SESION_INVALIDA");
+      const token = await Promise.race([
+        getIdToken(),
+        new Promise<null>((resolve) => {
+          timeoutRef.current = window.setTimeout(() => {
+            tokenTimedOut = true;
+            resolve(null);
+          }, TIMEOUT_CONEXION_MS);
+        }),
+      ]);
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = undefined;
+      if (!token) {
+        setConnecting(false);
+        setError(tokenTimedOut
+          ? "La validación de tu sesión tardó demasiado. Inténtalo nuevamente."
+          : "Tu sesión no es válida. Inicia sesión de nuevo.");
+        return;
+      }
 
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = undefined;
       socketRef.current?.disconnect();
       const socket = io(realtimeUrl, {
         auth: { token },
         transports: ["websocket", "polling"],
+        timeout: TIMEOUT_CONEXION_MS,
       });
       socketRef.current = socket;
 
+      let ingresoSolicitado = false;
+      let unido = false;
+
+      function limpiarSocket() {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = undefined;
+        if (socketRef.current === socket) {
+          socket.removeAllListeners();
+          socket.disconnect();
+          socketRef.current = null;
+        }
+      }
+
+      function fallar(mensaje: string) {
+        if (socketRef.current !== socket) return;
+        limpiarSocket();
+        setConnecting(false);
+        setError(mensaje);
+      }
+
+      function programarTimeout(mensaje: string) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = window.setTimeout(() => fallar(mensaje), TIMEOUT_CONEXION_MS);
+      }
+
+      programarTimeout("No pudimos conectar con el servicio de tiempo real. Comprueba tu conexión e inténtalo nuevamente.");
+
+      socket.on("connect", () => {
+        if (unido || ingresoSolicitado) return;
+        ingresoSolicitado = true;
+        programarTimeout("La sala no confirmó el ingreso a tiempo. Inténtalo nuevamente.");
+        socket.emit("room:join", { roomId: limpio });
+      });
+
+      socket.on("disconnect", () => {
+        if (unido) return;
+        ingresoSolicitado = false;
+        programarTimeout("No pudimos conectar con el servicio de tiempo real. Comprueba tu conexión e inténtalo nuevamente.");
+      });
+
       socket.once("room:joined", ({ roomId: joinedId }: { roomId: string }) => {
-        socket.disconnect();
-        socketRef.current = null;
+        unido = true;
+        limpiarSocket();
         setConnecting(false);
         setSuccess(true);
         window.setTimeout(() => {
@@ -86,32 +153,32 @@ export default function UnirseSalaModal({ open, onClose }: Props) {
       socket.once(
         "room:error",
         ({ code, message }: { code: string; message: string }) => {
-          socket.disconnect();
-          socketRef.current = null;
+          limpiarSocket();
           setConnecting(false);
           setError(
             code === "ROOM_NOT_FOUND"
               ? "Sala no encontrada. Verifica el ID e inténtalo de nuevo."
-              : message || "No pudimos ingresar a la sala.",
+              : code === "INVALID_TOKEN"
+                ? "Tu sesión no es válida. Inicia sesión de nuevo."
+                : message || "No pudimos ingresar a la sala.",
           );
         },
       );
 
-      socket.once("connect_error", () => {
-        socket.disconnect();
-        socketRef.current = null;
-        setConnecting(false);
-        setError("No pudimos conectar con el servicio. Reintenta.");
-      });
-
-      socket.once("connect", () => {
-        socket.emit("room:join", { roomId: limpio });
+      socket.on("connect_error", (connectionError: Error) => {
+        if (connectionError.message === "INVALID_TOKEN") {
+          fallar("Tu sesión no es válida. Inicia sesión de nuevo.");
+        }
       });
     } catch {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = undefined;
       setConnecting(false);
       socketRef.current?.disconnect();
       socketRef.current = null;
-      setError("No pudimos iniciar la conexión. Reintenta.");
+      setError(tokenTimedOut
+        ? "La validación de tu sesión tardó demasiado. Inténtalo nuevamente."
+        : "No pudimos iniciar la conexión. Inténtalo nuevamente.");
     }
   }
 
