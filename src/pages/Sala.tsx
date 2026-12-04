@@ -827,7 +827,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const columnasEscritorio = totalTarjetas < 2 ? 1 : totalTarjetas < 5 ? 2 : 3;
 
   if (salio) return (
-    <section className="sala-page grid min-h-0 flex-1 place-items-center overflow-y-auto bg-[var(--sala-fondo)] p-4">
+    <section key="confirmacion-salida" className="sala-page grid min-h-0 flex-1 place-items-center overflow-y-auto bg-[var(--sala-fondo)] p-4">
       <div className="w-full max-w-md rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-6 text-center sm:p-8">
         <span className="mx-auto grid size-14 place-items-center rounded-xl border border-blue-500/30 bg-blue-500/10 text-blue-300"><IconoSalaUX nombre="waving_hand" /></span>
         <h1 className="mt-4 text-xl font-bold text-white">Has salido de la sala</h1>
@@ -842,7 +842,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   );
 
   return (
-    <section className="sala-page flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-[var(--sala-fondo)]">
+    <section key="sala-activa" className="sala-page flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-[var(--sala-fondo)]">
       {copyToast && (
         <div
           role={copyToast.tipo === "error" ? "alert" : "status"}
@@ -955,7 +955,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 </div>}
               </section>
             ) : (
-              <section aria-label="Audio y video de participantes" className="flex min-w-0 flex-col gap-3 md:flex-1 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4">
+              <section aria-label="Audio y video de participantes" className={`flex min-w-0 flex-col gap-3 md:flex-1 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4 ${totalTarjetas >= 4 ? "sala-videos-amplios" : ""}`}>
                 <h2 className="text-sm font-medium text-slate-200">
                   <span className="md:hidden">{totalTarjetas} {totalTarjetas === 1 ? "participante" : "participantes"}</span>
                   <span className="hidden md:inline">Participantes en sesión</span>
