@@ -78,43 +78,69 @@ function agruparEstado(estados: (boolean | null)[]) {
 }
 
 const DISPOSITIVOS = ["microfono", "camara"] as const;
-const TAMANO_MINIMO_TARJETA = 176;
+const ANCHO_MINIMO_TARJETA = 240;
+const ANCHO_MAXIMO_TARJETA = 1024;
+const PROPORCION_TARJETA = 16 / 9;
 
 type DistribucionCuadricula = {
   columnas: number;
-  tamano: number;
+  ancho: number;
+  alto: number;
   cabe: boolean;
 };
 
+function columnasPreferidas(cantidad: number) {
+  if (cantidad <= 2) return cantidad;
+  if (cantidad === 3) return 3;
+  if (cantidad === 4) return 2;
+  if (cantidad <= 9) return 3;
+  return Math.ceil(Math.sqrt(cantidad));
+}
+
 function calcularDistribucionCuadricula(ancho: number, alto: number, cantidad: number, espacioX: number, espacioY: number): DistribucionCuadricula {
-  const maxColumnas = Math.max(1, Math.min(cantidad, Math.floor((ancho + espacioX) / (TAMANO_MINIMO_TARJETA + espacioX))));
-  let mejorDistribucion: DistribucionCuadricula | null = null;
-  let mejorBalance = Number.POSITIVE_INFINITY;
+  const maxColumnas = Math.max(1, Math.min(cantidad, Math.floor((ancho + espacioX) / (ANCHO_MINIMO_TARJETA + espacioX))));
+  const distribuciones: DistribucionCuadricula[] = [];
 
   for (let columnas = 1; columnas <= maxColumnas; columnas += 1) {
     const filas = Math.ceil(cantidad / columnas);
-    const tamano = Math.floor(Math.min(
+    const anchoTarjeta = Math.floor(Math.min(
       (ancho - espacioX * (columnas - 1)) / columnas,
-      (alto - espacioY * (filas - 1)) / filas,
+      ((alto - espacioY * (filas - 1)) / filas) * PROPORCION_TARJETA,
+      ANCHO_MAXIMO_TARJETA,
     ));
-    if (tamano < TAMANO_MINIMO_TARJETA) continue;
-
-    const balance = Math.abs(columnas - filas);
-    if (!mejorDistribucion || tamano > mejorDistribucion.tamano ||
-      (tamano === mejorDistribucion.tamano && balance < mejorBalance)) {
-      mejorDistribucion = { columnas, tamano, cabe: true };
-      mejorBalance = balance;
-    }
+    if (anchoTarjeta < ANCHO_MINIMO_TARJETA) continue;
+    distribuciones.push({
+      columnas,
+      ancho: anchoTarjeta,
+      alto: Math.floor(anchoTarjeta / PROPORCION_TARJETA),
+      cabe: true,
+    });
   }
 
-  if (mejorDistribucion) return mejorDistribucion;
+  if (distribuciones.length) {
+    const anchoMaximo = Math.max(...distribuciones.map((distribucion) => distribucion.ancho));
+    const cercanasAlMaximo = distribuciones.filter((distribucion) => distribucion.ancho >= anchoMaximo * 0.9);
+    const preferidas = columnasPreferidas(cantidad);
+    cercanasAlMaximo.sort((a, b) =>
+      Math.abs(a.columnas - preferidas) - Math.abs(b.columnas - preferidas) ||
+      b.ancho - a.ancho ||
+      Math.abs(a.columnas - Math.ceil(cantidad / a.columnas)) -
+        Math.abs(b.columnas - Math.ceil(cantidad / b.columnas)),
+    );
+    return cercanasAlMaximo[0];
+  }
 
   const columnas = maxColumnas;
-  const tamano = Math.max(1, Math.min(
-    TAMANO_MINIMO_TARJETA,
+  const anchoTarjeta = Math.max(1, Math.min(
+    ANCHO_MINIMO_TARJETA,
     Math.floor((ancho - espacioX * (columnas - 1)) / columnas),
   ));
-  return { columnas, tamano, cabe: false };
+  return {
+    columnas,
+    ancho: anchoTarjeta,
+    alto: Math.floor(anchoTarjeta / PROPORCION_TARJETA),
+    cabe: false,
+  };
 }
 
 function RelojSala({ desde }: { desde: number | null }) {
@@ -220,7 +246,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [connection, setConnection] = useState<"conectando" | "conectado" | "reconectando" | "error">(preview ? "conectado" : "conectando");
   const [distribucionCuadricula, setDistribucionCuadricula] = useState<DistribucionCuadricula>({
     columnas: 1,
-    tamano: TAMANO_MINIMO_TARJETA,
+    ancho: ANCHO_MINIMO_TARJETA,
+    alto: Math.floor(ANCHO_MINIMO_TARJETA / PROPORCION_TARJETA),
     cabe: false,
   });
   const [roomError, setRoomError] = useState("");
@@ -887,7 +914,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       const siguiente = calcularDistribucionCuadricula(ancho, alto, totalTarjetas, espacioX, espacioY);
       setDistribucionCuadricula((actual) =>
         actual.columnas === siguiente.columnas &&
-        actual.tamano === siguiente.tamano &&
+        actual.ancho === siguiente.ancho &&
+        actual.alto === siguiente.alto &&
         actual.cabe === siguiente.cabe
           ? actual
           : siguiente,
@@ -1045,7 +1073,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                       className="sala-cuadricula grid w-full gap-2.5 md:gap-3"
                       style={{
                         "--columnas-cuadricula": distribucionCuadricula.columnas,
-                        "--tamano-tarjeta": `${distribucionCuadricula.tamano}px`,
+                        "--ancho-tarjeta": `${distribucionCuadricula.ancho}px`,
+                        "--alto-tarjeta": `${distribucionCuadricula.alto}px`,
                         "--alineacion-cuadricula": distribucionCuadricula.cabe ? "center" : "start",
                       } as CSSProperties}
                     >
