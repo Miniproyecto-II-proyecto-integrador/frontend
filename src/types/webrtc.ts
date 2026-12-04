@@ -2,7 +2,7 @@ import type { Socket } from "socket.io-client";
 import type { MensajeSala } from "../auth/rooms";
 
 type Sala = { roomId: string };
-type UsuarioPresente = { uid: string; displayName: string };
+type UsuarioPresente = { uid: string; displayName: string; avatar?: string | null };
 type EstadoMedios<T = boolean | null> = { cameraEnabled: T; microphoneEnabled: T };
 
 export type ConexionRemota = UsuarioPresente & EstadoMedios & { socketId: string };

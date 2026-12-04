@@ -970,7 +970,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                       const otraConexion = par.uid === user?.uid;
                       const fallo = par.estado === "failed" || par.estado === "disconnected";
                       return <TarjetaParticipante key={par.socketId}
-                        nombre={otraConexion ? `${nombreLocal} (otra conexión)` : par.displayName} avatar={otraConexion ? avatarLocal : undefined}
+                        nombre={otraConexion ? `${nombreLocal} (otra conexión)` : par.displayName} avatar={(otraConexion ? avatarLocal : undefined) || par.avatar?.trim()}
                         stream={par.stream} camara={par.cameraEnabled} microfono={par.microphoneEnabled}
                         estado={fallo ? "Fallo de conexión" : par.estado === "connected" ? undefined : "Conectando…"}
                         reintentar={fallo ? () => reintentarPar(par.socketId) : undefined} />;
@@ -1083,7 +1083,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 <div className="space-y-3">
                   {messages.map((message) => {
                     const own = ownMessage(message);
-                    const avatarAutor = message.senderUid && message.senderUid === user?.uid ? avatarLocal : null;
+                    const avatarAutor = message.senderUid === null
+                      ? null
+                      : (message.senderUid === user?.uid ? avatarLocal : null) || message.senderAvatar?.trim();
                     return (
                       <article key={message.id} className={`flex items-start gap-2 ${own ? "flex-row-reverse" : ""}`} aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
                         {avatarAutor ? <Avatar value={avatarAutor} className="size-7 shrink-0" /> : (
