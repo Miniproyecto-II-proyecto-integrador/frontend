@@ -12,6 +12,7 @@ export interface MensajeSala {
   roomId: string;
   senderUid: string | null;
   senderName: string;
+  senderAvatar?: string | null;
   content: string;
   createdAt: string;
 }
