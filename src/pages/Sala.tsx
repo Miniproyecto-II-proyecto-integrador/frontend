@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { CSSProperties, FormEvent } from "react";
+import type { FormEvent } from "react";
 import { io } from "socket.io-client";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
@@ -823,8 +823,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const admitido = preview || inicioSesion?.id === id;
   const totalTarjetas = pares.length + 1;
   const participantesActivos = Math.max(totalTarjetas, preview ? 1 : participants.length);
-  const columnasMovil = totalTarjetas > 2 ? 2 : 1;
-  const columnasEscritorio = totalTarjetas < 2 ? 1 : totalTarjetas < 5 ? 2 : 3;
 
   if (salio) return (
     <section key="confirmacion-salida" className="sala-page grid min-h-0 flex-1 place-items-center overflow-y-auto bg-[var(--sala-fondo)] p-4">
@@ -900,7 +898,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       <div className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,30%)]" : ""}`}>
         <div className="flex min-h-0 min-w-0 flex-col">
-          <div className={`sala-video-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
+          <div className={`sala-video-layout flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
             <div className="hidden min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-2 text-xs text-slate-300 md:flex">
               <span className="flex items-center gap-1.5"><IconoSalaUX nombre="schedule" className="text-blue-300" /> Tiempo: <RelojSala key={id} desde={inicioSesion?.id === id ? inicioSesion.desde : null} /></span>
               <span className="flex items-center gap-1.5"><IconoSalaUX nombre="group" className="text-emerald-400" />{!admitido ? "Participantes…" : `${participantesActivos} ${participantesActivos === 1 ? "participante activo" : "participantes activos"}`}</span>
@@ -955,32 +953,34 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 </div>}
               </section>
             ) : (
-              <section aria-label="Audio y video de participantes" className={`flex min-w-0 flex-col gap-3 md:flex-1 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4 ${totalTarjetas >= 4 ? "sala-videos-amplios" : ""}`}>
-                <h2 className="text-sm font-medium text-slate-200">
+              <section aria-label="Audio y video de participantes" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4">
+                <h2 className="shrink-0 text-sm font-medium text-slate-200">
                   <span className="md:hidden">{totalTarjetas} {totalTarjetas === 1 ? "participante" : "participantes"}</span>
                   <span className="hidden md:inline">Participantes en sesión</span>
-                  <span className="ml-2 hidden rounded border border-[var(--sala-borde)] bg-[var(--sala-control)] px-1.5 py-0.5 font-mono text-[10px] text-blue-200 md:inline">Cuadrícula {columnasEscritorio}×{Math.ceil(totalTarjetas / columnasEscritorio)} ({totalTarjetas})</span>
+                  <span className="ml-2 hidden rounded border border-[var(--sala-borde)] bg-[var(--sala-control)] px-1.5 py-0.5 font-mono text-[10px] text-blue-200 md:inline">{totalTarjetas} en pantalla</span>
                 </h2>
-                <div className="flex flex-1 flex-col justify-center">
-                  <div className="sala-cuadricula grid w-full gap-2.5 md:gap-3" style={{ "--columnas-movil": columnasMovil, "--columnas-escritorio": columnasEscritorio, "--aspecto-movil": totalTarjetas > 2 ? "4 / 3" : "16 / 9" } as CSSProperties}>
-                    <TarjetaParticipante nombre={nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`} avatar={avatarLocal}
-                      stream={videoLocal} camara={camara.estado === "activo"} microfono={microfono.estado === "activo"}
-                      anfitrion={owner} estado={solicitandoMedios ? "Solicitando acceso…" : undefined} local />
-                    {pares.map((par) => {
-                      const otraConexion = par.uid === user?.uid;
-                      const fallo = par.estado === "failed" || par.estado === "disconnected";
-                      return <TarjetaParticipante key={par.socketId}
-                        nombre={otraConexion ? `${nombreLocal} (otra conexión)` : par.displayName} avatar={(otraConexion ? avatarLocal : undefined) || par.avatar?.trim()}
-                        stream={par.stream} camara={par.cameraEnabled} microfono={par.microphoneEnabled}
-                        estado={fallo ? "Fallo de conexión" : par.estado === "connected" ? undefined : "Conectando…"}
-                        reintentar={fallo ? () => reintentarPar(par.socketId) : undefined} />;
-                    })}
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <div className="sala-video-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                    <div className="sala-cuadricula grid w-full gap-2.5 md:gap-3">
+                      <TarjetaParticipante nombre={nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`} avatar={avatarLocal}
+                        stream={videoLocal} camara={camara.estado === "activo"} microfono={microfono.estado === "activo"}
+                        anfitrion={owner} estado={solicitandoMedios ? "Solicitando acceso…" : undefined} local />
+                      {pares.map((par) => {
+                        const otraConexion = par.uid === user?.uid;
+                        const fallo = par.estado === "failed" || par.estado === "disconnected";
+                        return <TarjetaParticipante key={par.socketId}
+                          nombre={otraConexion ? `${nombreLocal} (otra conexión)` : par.displayName} avatar={(otraConexion ? avatarLocal : undefined) || par.avatar?.trim()}
+                          stream={par.stream} camara={par.cameraEnabled} microfono={par.microphoneEnabled}
+                          estado={fallo ? "Fallo de conexión" : par.estado === "connected" ? undefined : "Conectando…"}
+                          reintentar={fallo ? () => reintentarPar(par.socketId) : undefined} />;
+                      })}
+                    </div>
                   </div>
                   {totalTarjetas === 1 && participants.length <= 1 && connection === "conectado" && (
-                    <div className="mt-3 space-y-2 rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-4 text-center">
-                      <p className="text-sm font-semibold text-white">Eres el único participante por ahora</p>
+                    <div className="mt-2 flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1.5 text-center">
+                      <p className="text-xs font-semibold text-white">Eres el único participante por ahora</p>
                       <p className="text-xs text-slate-300">Comparte el ID <strong className="font-mono text-white">{displayedRoomId}</strong> para que tus compañeros se unan.</p>
-                      <Button onClick={() => void copyRoomId()} className="min-h-10 w-full !text-xs sm:w-auto"><IconoSalaUX nombre="content_copy" /> Copiar ID de la sala</Button>
+                      <Button onClick={() => void copyRoomId()} className="min-h-9 !px-2 !py-1 !text-xs"><IconoSalaUX nombre="content_copy" /> Copiar ID de la sala</Button>
                     </div>
                   )}
                 </div>
