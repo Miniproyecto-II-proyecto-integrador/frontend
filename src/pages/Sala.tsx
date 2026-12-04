@@ -12,6 +12,7 @@ import {
   type MensajeSala,
   type SalaRespuesta,
 } from "../auth/rooms";
+import Avatar from "../components/Avatar";
 import Button from "../components/Button";
 import IconoSalaUX from "../components/IconoSalaUX";
 import Modal from "../components/Modal";
@@ -899,7 +900,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       <div className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,30%)]" : ""}`}>
         <div className="flex min-h-0 min-w-0 flex-col">
-          <div className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
+          <div className={`sala-video-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
             <div className="hidden min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-2 text-xs text-slate-300 md:flex">
               <span className="flex items-center gap-1.5"><IconoSalaUX nombre="schedule" className="text-blue-300" /> Tiempo: <RelojSala key={id} desde={inicioSesion?.id === id ? inicioSesion.desde : null} /></span>
               <span className="flex items-center gap-1.5"><IconoSalaUX nombre="group" className="text-emerald-400" />{!admitido ? "Participantes…" : `${participantesActivos} ${participantesActivos === 1 ? "participante activo" : "participantes activos"}`}</span>
@@ -1082,12 +1083,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 <div className="space-y-3">
                   {messages.map((message) => {
                     const own = ownMessage(message);
+                    const avatarAutor = message.senderUid && message.senderUid === user?.uid ? avatarLocal : null;
                     return (
                       <article key={message.id} className="flex items-start gap-2" aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
-                        <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-xs font-bold text-white"
-                          style={{ backgroundColor: colorParticipante({ uid: message.senderUid ?? "", displayName: message.senderName, online: true }) }}>
-                          {inicialParticipante(own ? nombreLocal : message.senderName)}
-                        </span>
+                        {avatarAutor ? <Avatar value={avatarAutor} className="size-7 shrink-0" /> : (
+                          <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-xs font-bold text-white"
+                            style={{ backgroundColor: colorParticipante({ uid: message.senderUid ?? "", displayName: message.senderName, online: true }) }}>
+                            {inicialParticipante(own ? nombreLocal : message.senderName)}
+                          </span>
+                        )}
                         <div className="min-w-0 flex-1">
                           <div className="mb-1 flex items-center gap-2 text-xs">
                             <span className="font-semibold text-white">{own ? (nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`) : message.senderName || "Usuario eliminado"}</span>

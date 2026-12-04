@@ -1,5 +1,5 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap");
-@import url("https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&icon_names=arrow_back,block,close,content_copy,edit,group,logout,mic,mic_off,refresh,schedule,screen_share,send,shield,video_camera_front,videocam,videocam_off,waving_hand,wifi_off&display=block");
+@import url("https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&icon_names=arrow_back,block,check_circle,close,content_copy,edit,group,info,logout,mic,mic_off,refresh,schedule,screen_share,send,shield,video_camera_front,videocam,videocam_off,waving_hand,wifi_off&display=block");
 
 .sala-page {
   --sala-fondo: #051424;
@@ -33,6 +33,11 @@
 
 .sala-cuadricula {
   grid-template-columns: repeat(var(--columnas-movil), minmax(0, 1fr));
+}
+
+.sala-video-scroll {
+  scrollbar-color: #3b82f6 var(--sala-panel);
+  scrollbar-width: thin;
 }
 
 .sala-cuadricula > article {
