@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { CSSProperties, FormEvent } from "react";
 import { io } from "socket.io-client";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
@@ -78,6 +78,44 @@ function agruparEstado(estados: (boolean | null)[]) {
 }
 
 const DISPOSITIVOS = ["microfono", "camara"] as const;
+const TAMANO_MINIMO_TARJETA = 176;
+
+type DistribucionCuadricula = {
+  columnas: number;
+  tamano: number;
+  cabe: boolean;
+};
+
+function calcularDistribucionCuadricula(ancho: number, alto: number, cantidad: number, espacioX: number, espacioY: number): DistribucionCuadricula {
+  const maxColumnas = Math.max(1, Math.min(cantidad, Math.floor((ancho + espacioX) / (TAMANO_MINIMO_TARJETA + espacioX))));
+  let mejorDistribucion: DistribucionCuadricula | null = null;
+  let mejorBalance = Number.POSITIVE_INFINITY;
+
+  for (let columnas = 1; columnas <= maxColumnas; columnas += 1) {
+    const filas = Math.ceil(cantidad / columnas);
+    const tamano = Math.floor(Math.min(
+      (ancho - espacioX * (columnas - 1)) / columnas,
+      (alto - espacioY * (filas - 1)) / filas,
+    ));
+    if (tamano < TAMANO_MINIMO_TARJETA) continue;
+
+    const balance = Math.abs(columnas - filas);
+    if (!mejorDistribucion || tamano > mejorDistribucion.tamano ||
+      (tamano === mejorDistribucion.tamano && balance < mejorBalance)) {
+      mejorDistribucion = { columnas, tamano, cabe: true };
+      mejorBalance = balance;
+    }
+  }
+
+  if (mejorDistribucion) return mejorDistribucion;
+
+  const columnas = maxColumnas;
+  const tamano = Math.max(1, Math.min(
+    TAMANO_MINIMO_TARJETA,
+    Math.floor((ancho - espacioX * (columnas - 1)) / columnas),
+  ));
+  return { columnas, tamano, cabe: false };
+}
 
 function RelojSala({ desde }: { desde: number | null }) {
   const [segundos, setSegundos] = useState(0);
@@ -170,6 +208,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const reintentarIngresoRef = useRef<(() => void) | null>(null);
   const historialPendienteRef = useRef<Set<string> | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const gridViewportRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
   const nearBottomRef = useRef(true);
   const participantJoinPendingRef = useRef(false);
@@ -178,6 +218,11 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [hostRoom, setHostRoom] = useState<{ id: string; uid: string } | null>(null);
   const owner = !preview && hostRoom?.id === id && hostRoom?.uid === user?.uid;
   const [connection, setConnection] = useState<"conectando" | "conectado" | "reconectando" | "error">(preview ? "conectado" : "conectando");
+  const [distribucionCuadricula, setDistribucionCuadricula] = useState<DistribucionCuadricula>({
+    columnas: 1,
+    tamano: TAMANO_MINIMO_TARJETA,
+    cabe: false,
+  });
   const [roomError, setRoomError] = useState("");
   const [success, setSuccess] = useState("");
   const [copyToast, setCopyToast] = useState<NotificacionCopia | null>(null);
@@ -824,6 +869,40 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const totalTarjetas = pares.length + 1;
   const participantesActivos = Math.max(totalTarjetas, preview ? 1 : participants.length);
 
+  useEffect(() => {
+    const viewport = gridViewportRef.current;
+    const grid = gridRef.current;
+    if (!admitido || !viewport || !grid) return;
+    const measuredViewport: HTMLDivElement = viewport;
+    const measuredGrid: HTMLDivElement = grid;
+
+    function actualizarDistribucion() {
+      const ancho = measuredViewport.clientWidth;
+      const alto = measuredViewport.clientHeight;
+      if (!ancho || !alto) return;
+
+      const estilos = window.getComputedStyle(measuredGrid);
+      const espacioX = Number.parseFloat(estilos.columnGap) || 0;
+      const espacioY = Number.parseFloat(estilos.rowGap) || 0;
+      const siguiente = calcularDistribucionCuadricula(ancho, alto, totalTarjetas, espacioX, espacioY);
+      setDistribucionCuadricula((actual) =>
+        actual.columnas === siguiente.columnas &&
+        actual.tamano === siguiente.tamano &&
+        actual.cabe === siguiente.cabe
+          ? actual
+          : siguiente,
+      );
+    }
+
+    const observador = new ResizeObserver(actualizarDistribucion);
+    observador.observe(measuredViewport);
+    const frame = window.requestAnimationFrame(actualizarDistribucion);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observador.disconnect();
+    };
+  }, [admitido, totalTarjetas]);
+
   if (salio) return (
     <section key="confirmacion-salida" className="sala-page grid min-h-0 flex-1 place-items-center overflow-y-auto bg-[var(--sala-fondo)] p-4">
       <div className="w-full max-w-md rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-6 text-center sm:p-8">
@@ -960,8 +1039,16 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                   <span className="ml-2 hidden rounded border border-[var(--sala-borde)] bg-[var(--sala-control)] px-1.5 py-0.5 font-mono text-[10px] text-blue-200 md:inline">{totalTarjetas} en pantalla</span>
                 </h2>
                 <div className="flex min-h-0 flex-1 flex-col">
-                  <div className="sala-video-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                    <div className="sala-cuadricula grid w-full gap-2.5 md:gap-3">
+                  <div ref={gridViewportRef} className="sala-video-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                    <div
+                      ref={gridRef}
+                      className="sala-cuadricula grid w-full gap-2.5 md:gap-3"
+                      style={{
+                        "--columnas-cuadricula": distribucionCuadricula.columnas,
+                        "--tamano-tarjeta": `${distribucionCuadricula.tamano}px`,
+                        "--alineacion-cuadricula": distribucionCuadricula.cabe ? "center" : "start",
+                      } as CSSProperties}
+                    >
                       <TarjetaParticipante nombre={nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`} avatar={avatarLocal}
                         stream={videoLocal} camara={camara.estado === "activo"} microfono={microfono.estado === "activo"}
                         anfitrion={owner} estado={solicitandoMedios ? "Solicitando acceso…" : undefined} local />
