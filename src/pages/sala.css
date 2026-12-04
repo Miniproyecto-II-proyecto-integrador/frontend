@@ -45,8 +45,8 @@
 }
 
 .sala-cuadricula {
-  grid-template-columns: repeat(var(--columnas-cuadricula), minmax(0, var(--tamano-tarjeta)));
-  grid-auto-rows: var(--tamano-tarjeta);
+  grid-template-columns: repeat(var(--columnas-cuadricula), minmax(0, var(--ancho-tarjeta)));
+  grid-auto-rows: var(--alto-tarjeta);
   align-content: var(--alineacion-cuadricula);
   justify-content: center;
   min-height: 100%;
@@ -55,7 +55,7 @@
 .sala-cuadricula > article {
   width: 100%;
   height: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 16 / 9;
   justify-self: center;
 }
 
