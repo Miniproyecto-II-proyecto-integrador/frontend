@@ -54,7 +54,7 @@ export default function TarjetaParticipante({ nombre, avatar, stream, camara, mi
         {stream && (
           <video ref={videoRef} autoPlay playsInline muted={local}
             aria-label={local ? "Vista previa de tu cámara" : `Audio y video de ${nombreVisible}`}
-            className={`absolute inset-0 h-full w-full bg-[#051424] object-contain md:object-cover ${visible ? "" : "opacity-0"}`}
+            className={`absolute inset-0 h-full w-full bg-[#051424] object-contain md:object-cover ${local ? "-scale-x-100" : ""} ${visible ? "" : "opacity-0"}`}
             onPlaying={() => setAudioBloqueado(null)}
           />
         )}

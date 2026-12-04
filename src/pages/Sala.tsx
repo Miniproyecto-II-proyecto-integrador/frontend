@@ -12,6 +12,7 @@ import {
   type MensajeSala,
   type SalaRespuesta,
 } from "../auth/rooms";
+import Avatar from "../components/Avatar";
 import Button from "../components/Button";
 import IconoSalaUX from "../components/IconoSalaUX";
 import Modal from "../components/Modal";
@@ -38,6 +39,12 @@ type Participante = {
 
 type NotificacionCopia = {
   tipo: "success" | "error";
+  mensaje: string;
+};
+
+type AvisoPresencia = {
+  roomId: string;
+  entro: boolean;
   mensaje: string;
 };
 
@@ -174,6 +181,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [roomError, setRoomError] = useState("");
   const [success, setSuccess] = useState("");
   const [copyToast, setCopyToast] = useState<NotificacionCopia | null>(null);
+  const [avisoPresencia, setAvisoPresencia] = useState<AvisoPresencia | null>(null);
   const [participants, setParticipants] = useState<Participante[]>(preview ? PARTICIPANTES_PREVIEW : []);
   const [participantsState, setParticipantsState] = useState<"cargando" | "listo" | "error">(preview ? "listo" : "cargando");
   const [participantsError, setParticipantsError] = useState("");
@@ -181,7 +189,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const panelRef = useRef<HTMLElement>(null);
   const botonPanelRef = useRef<HTMLElement | null>(null);
   const reingresoRef = useRef<HTMLButtonElement>(null);
-  const anunciadorRef = useRef<HTMLDivElement>(null);
+  const anunciadorRef = useRef<HTMLSpanElement>(null);
   const ultimosPares = useRef<typeof pares | null>(null);
   const ultimosMedios = useRef<{ camara: boolean; microfono: boolean } | null>(null);
   const [avisoPermisos, setAvisoPermisos] = useState<readonly Dispositivo[] | null>(null);
@@ -237,14 +245,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     if (previoLocal && previoLocal.microfono !== local.microfono) avisos.push(`Tu micrófono está ${local.microfono ? "encendido" : "apagado"}.`);
     for (const par of anterior && conectado ? pares : []) {
       const previo = anterior?.find((item) => item.socketId === par.socketId);
-      if (!previo) avisos.push(`${par.displayName} se unió a la sala.`);
-      else {
-        if (par.cameraEnabled !== null && previo.cameraEnabled !== par.cameraEnabled) avisos.push(`Cámara de ${par.displayName} ${par.cameraEnabled ? "encendida" : "apagada"}.`);
-        if (par.microphoneEnabled !== null && previo.microphoneEnabled !== par.microphoneEnabled) avisos.push(`Micrófono de ${par.displayName} ${par.microphoneEnabled ? "encendido" : "apagado"}.`);
-      }
-    }
-    for (const par of conectado ? anterior ?? [] : []) {
-      if (!pares.some((item) => item.socketId === par.socketId)) avisos.push(`${par.displayName} salió de la sala.`);
+      if (!previo) continue;
+      if (par.cameraEnabled !== null && previo.cameraEnabled !== par.cameraEnabled) avisos.push(`Cámara de ${par.displayName} ${par.cameraEnabled ? "encendida" : "apagada"}.`);
+      if (par.microphoneEnabled !== null && previo.microphoneEnabled !== par.microphoneEnabled) avisos.push(`Micrófono de ${par.displayName} ${par.microphoneEnabled ? "encendido" : "apagado"}.`);
     }
     if (avisos.length) anunciadorRef.current.textContent = avisos.join(" ");
   }, [connection, pares, salio, videoLocal, audioLocal]);
@@ -280,6 +283,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     const timeout = window.setTimeout(() => setCopyToast(null), 3000);
     return () => window.clearTimeout(timeout);
   }, [copyToast]);
+
+  useEffect(() => {
+    if (!avisoPresencia) return;
+    const timeout = window.setTimeout(() => setAvisoPresencia(null), 4000);
+    return () => window.clearTimeout(timeout);
+  }, [avisoPresencia]);
 
   function mergeUnique(existing: MensajeUI[], incoming: MensajeUI[]) {
     const ids = new Set(existing.map((message) => message.id));
@@ -442,6 +451,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       socket.on("disconnect", () => {
         admisionActual = false;
+        setAvisoPresencia(null);
         if (leavingRoomRef.current) return;
         setConnection("reconectando");
         participantJoinPendingRef.current = false;
@@ -517,6 +527,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       socket.on("presence:update", (payload: { roomId: string; uid: string; displayName: string; status: "online" | "offline" }) => {
         if (payload.roomId !== id) return;
+        if (admisionActual && !leavingRoomRef.current && payload.uid !== user?.uid) {
+          const entro = payload.status === "online";
+          const nombre = payload.displayName.trim() || "Un participante";
+          setAvisoPresencia({
+            roomId: id,
+            entro,
+            mensaje: `${nombre} ${entro ? "se unió a la sala" : "salió de la sala"}`,
+          });
+        }
         setParticipants((current) => {
           if (payload.status === "online") {
             const exists = current.some((participant) => participant.uid === payload.uid);
@@ -836,7 +855,17 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           {copyToast.mensaje}
         </div>
       )}
-      <div id="a11y-announcer" ref={anunciadorRef} className="sr-only" aria-live="polite" aria-atomic="true" />
+      <div id="a11y-announcer" aria-live="polite" aria-atomic="false">
+        <span ref={anunciadorRef} className="sr-only" />
+        {avisoPresencia?.roomId === id && (
+          <p className={`pointer-events-none fixed right-3 top-24 z-[60] flex w-[calc(100%-1.5rem)] max-w-xs items-center gap-2 rounded-md border bg-[var(--sala-panel)] px-3 py-2 text-sm text-white shadow-lg md:right-4 md:top-[4.5rem] ${
+            avisoPresencia.entro ? "border-emerald-600/60" : "border-blue-500/55"
+          }`}>
+            <IconoSalaUX nombre={avisoPresencia.entro ? "check_circle" : "info"} className={avisoPresencia.entro ? "text-emerald-400" : "text-blue-300"} />
+            <span className="min-w-0 wrap-anywhere">{avisoPresencia.mensaje}</span>
+          </p>
+        )}
+      </div>
       <header className={`shrink-0 border-b border-[var(--sala-borde)] bg-[var(--sala-fondo)] ${panel ? "max-md:hidden" : ""}`}>
         <div className="flex min-w-0 items-center gap-2 px-3 py-1.5 md:gap-3 md:px-5">
           <Button variant="secondary" onClick={() => setLeaveOpen(true)} className="!min-h-10 shrink-0 !px-2 !text-xs md:!px-3">
@@ -871,7 +900,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       <div className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,30%)]" : ""}`}>
         <div className="flex min-h-0 min-w-0 flex-col">
-          <div className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
+          <div className={`sala-video-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
             <div className="hidden min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-2 text-xs text-slate-300 md:flex">
               <span className="flex items-center gap-1.5"><IconoSalaUX nombre="schedule" className="text-blue-300" /> Tiempo: <RelojSala key={id} desde={inicioSesion?.id === id ? inicioSesion.desde : null} /></span>
               <span className="flex items-center gap-1.5"><IconoSalaUX nombre="group" className="text-emerald-400" />{!admitido ? "Participantes…" : `${participantesActivos} ${participantesActivos === 1 ? "participante activo" : "participantes activos"}`}</span>
@@ -1054,12 +1083,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 <div className="space-y-3">
                   {messages.map((message) => {
                     const own = ownMessage(message);
+                    const avatarAutor = message.senderUid && message.senderUid === user?.uid ? avatarLocal : null;
                     return (
                       <article key={message.id} className="flex items-start gap-2" aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
-                        <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-xs font-bold text-white"
-                          style={{ backgroundColor: colorParticipante({ uid: message.senderUid ?? "", displayName: message.senderName, online: true }) }}>
-                          {inicialParticipante(own ? nombreLocal : message.senderName)}
-                        </span>
+                        {avatarAutor ? <Avatar value={avatarAutor} className="size-7 shrink-0" /> : (
+                          <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-xs font-bold text-white"
+                            style={{ backgroundColor: colorParticipante({ uid: message.senderUid ?? "", displayName: message.senderName, online: true }) }}>
+                            {inicialParticipante(own ? nombreLocal : message.senderName)}
+                          </span>
+                        )}
                         <div className="min-w-0 flex-1">
                           <div className="mb-1 flex items-center gap-2 text-xs">
                             <span className="font-semibold text-white">{own ? (nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`) : message.senderName || "Usuario eliminado"}</span>
