@@ -41,6 +41,12 @@ type NotificacionCopia = {
   mensaje: string;
 };
 
+type AvisoPresencia = {
+  roomId: string;
+  entro: boolean;
+  mensaje: string;
+};
+
 const COLORES_AVATAR = [
   "#2563eb",
   "#7c3aed",
@@ -174,6 +180,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [roomError, setRoomError] = useState("");
   const [success, setSuccess] = useState("");
   const [copyToast, setCopyToast] = useState<NotificacionCopia | null>(null);
+  const [avisoPresencia, setAvisoPresencia] = useState<AvisoPresencia | null>(null);
   const [participants, setParticipants] = useState<Participante[]>(preview ? PARTICIPANTES_PREVIEW : []);
   const [participantsState, setParticipantsState] = useState<"cargando" | "listo" | "error">(preview ? "listo" : "cargando");
   const [participantsError, setParticipantsError] = useState("");
@@ -181,7 +188,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const panelRef = useRef<HTMLElement>(null);
   const botonPanelRef = useRef<HTMLElement | null>(null);
   const reingresoRef = useRef<HTMLButtonElement>(null);
-  const anunciadorRef = useRef<HTMLDivElement>(null);
+  const anunciadorRef = useRef<HTMLSpanElement>(null);
   const ultimosPares = useRef<typeof pares | null>(null);
   const ultimosMedios = useRef<{ camara: boolean; microfono: boolean } | null>(null);
   const [avisoPermisos, setAvisoPermisos] = useState<readonly Dispositivo[] | null>(null);
@@ -237,14 +244,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     if (previoLocal && previoLocal.microfono !== local.microfono) avisos.push(`Tu micrófono está ${local.microfono ? "encendido" : "apagado"}.`);
     for (const par of anterior && conectado ? pares : []) {
       const previo = anterior?.find((item) => item.socketId === par.socketId);
-      if (!previo) avisos.push(`${par.displayName} se unió a la sala.`);
-      else {
-        if (par.cameraEnabled !== null && previo.cameraEnabled !== par.cameraEnabled) avisos.push(`Cámara de ${par.displayName} ${par.cameraEnabled ? "encendida" : "apagada"}.`);
-        if (par.microphoneEnabled !== null && previo.microphoneEnabled !== par.microphoneEnabled) avisos.push(`Micrófono de ${par.displayName} ${par.microphoneEnabled ? "encendido" : "apagado"}.`);
-      }
-    }
-    for (const par of conectado ? anterior ?? [] : []) {
-      if (!pares.some((item) => item.socketId === par.socketId)) avisos.push(`${par.displayName} salió de la sala.`);
+      if (!previo) continue;
+      if (par.cameraEnabled !== null && previo.cameraEnabled !== par.cameraEnabled) avisos.push(`Cámara de ${par.displayName} ${par.cameraEnabled ? "encendida" : "apagada"}.`);
+      if (par.microphoneEnabled !== null && previo.microphoneEnabled !== par.microphoneEnabled) avisos.push(`Micrófono de ${par.displayName} ${par.microphoneEnabled ? "encendido" : "apagado"}.`);
     }
     if (avisos.length) anunciadorRef.current.textContent = avisos.join(" ");
   }, [connection, pares, salio, videoLocal, audioLocal]);
@@ -280,6 +282,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     const timeout = window.setTimeout(() => setCopyToast(null), 3000);
     return () => window.clearTimeout(timeout);
   }, [copyToast]);
+
+  useEffect(() => {
+    if (!avisoPresencia) return;
+    const timeout = window.setTimeout(() => setAvisoPresencia(null), 4000);
+    return () => window.clearTimeout(timeout);
+  }, [avisoPresencia]);
 
   function mergeUnique(existing: MensajeUI[], incoming: MensajeUI[]) {
     const ids = new Set(existing.map((message) => message.id));
@@ -442,6 +450,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       socket.on("disconnect", () => {
         admisionActual = false;
+        setAvisoPresencia(null);
         if (leavingRoomRef.current) return;
         setConnection("reconectando");
         participantJoinPendingRef.current = false;
@@ -517,6 +526,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       socket.on("presence:update", (payload: { roomId: string; uid: string; displayName: string; status: "online" | "offline" }) => {
         if (payload.roomId !== id) return;
+        if (admisionActual && !leavingRoomRef.current && payload.uid !== user?.uid) {
+          const entro = payload.status === "online";
+          const nombre = payload.displayName.trim() || "Un participante";
+          setAvisoPresencia({
+            roomId: id,
+            entro,
+            mensaje: `${nombre} ${entro ? "se unió a la sala" : "salió de la sala"}`,
+          });
+        }
         setParticipants((current) => {
           if (payload.status === "online") {
             const exists = current.some((participant) => participant.uid === payload.uid);
@@ -836,7 +854,17 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           {copyToast.mensaje}
         </div>
       )}
-      <div id="a11y-announcer" ref={anunciadorRef} className="sr-only" aria-live="polite" aria-atomic="true" />
+      <div id="a11y-announcer" aria-live="polite" aria-atomic="false">
+        <span ref={anunciadorRef} className="sr-only" />
+        {avisoPresencia?.roomId === id && (
+          <p className={`pointer-events-none fixed right-3 top-24 z-[60] flex w-[calc(100%-1.5rem)] max-w-xs items-center gap-2 rounded-md border bg-[var(--sala-panel)] px-3 py-2 text-sm text-white shadow-lg md:right-4 md:top-[4.5rem] ${
+            avisoPresencia.entro ? "border-emerald-600/60" : "border-blue-500/55"
+          }`}>
+            <IconoSalaUX nombre={avisoPresencia.entro ? "check_circle" : "info"} className={avisoPresencia.entro ? "text-emerald-400" : "text-blue-300"} />
+            <span className="min-w-0 wrap-anywhere">{avisoPresencia.mensaje}</span>
+          </p>
+        )}
+      </div>
       <header className={`shrink-0 border-b border-[var(--sala-borde)] bg-[var(--sala-fondo)] ${panel ? "max-md:hidden" : ""}`}>
         <div className="flex min-w-0 items-center gap-2 px-3 py-1.5 md:gap-3 md:px-5">
           <Button variant="secondary" onClick={() => setLeaveOpen(true)} className="!min-h-10 shrink-0 !px-2 !text-xs md:!px-3">
