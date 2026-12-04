@@ -1,0 +1,38 @@
+import type { Socket } from "socket.io-client";
+import type { MensajeSala } from "../auth/rooms";
+
+type Sala = { roomId: string };
+type UsuarioPresente = { uid: string; displayName: string };
+type EstadoMedios<T = boolean | null> = { cameraEnabled: T; microphoneEnabled: T };
+
+export type ConexionRemota = UsuarioPresente & EstadoMedios & { socketId: string };
+export type Candidato = RTCIceCandidateInit & { candidate: string };
+export type SenalWebRTC =
+  | { type: "offer" | "answer"; sdp: string }
+  | ({ type: "candidate" } & Candidato);
+
+type EventosServidor = {
+  "webrtc:ice-servers": (payload: Sala & { iceServers: RTCIceServer[] }) => void;
+  "webrtc:peers": (payload: Sala & { peers: ConexionRemota[] }) => void;
+  "webrtc:peer-joined": (payload: Sala & ConexionRemota) => void;
+  "webrtc:peer-left": (payload: Sala & { socketId: string }) => void;
+  "webrtc:signal": (payload: Sala & { fromId: string; signal: SenalWebRTC }) => void;
+  "media:state": (payload: Sala & EstadoMedios & { socketId: string }) => void;
+  "room:joined": (payload: Sala & { roomName: string; onlineUsers: UsuarioPresente[] }) => void;
+  "room:updated": (payload: Sala & { roomName: string }) => void;
+  "room:left": (payload: Sala) => void;
+  "room:deleted": (payload: Sala) => void;
+  "room:error": (payload: { roomId?: string; code: string; message: string }) => void;
+  "presence:update": (payload: Sala & UsuarioPresente & { status: "online" | "offline" }) => void;
+  "message:new": (payload: MensajeSala) => void;
+};
+
+type EventosCliente = {
+  "room:join": (payload: Sala) => void;
+  "room:leave": (payload: Sala) => void;
+  "message:send": (payload: Sala & { content: string }) => void;
+  "webrtc:signal": (payload: Sala & { targetId: string; signal: SenalWebRTC }) => void;
+  "media:state": (payload: Sala & EstadoMedios<boolean>) => void;
+};
+
+export type SocketSala = Socket<EventosServidor, EventosCliente>;

@@ -237,11 +237,7 @@ export default function Perfil() {
         avatar: form.avatar,
       });
       setProfile(actualizado);
-      setProfileSummary({
-        uid: actualizado.uid,
-        avatar: actualizado.avatar,
-        username: actualizado.username,
-      });
+      setProfileSummary(actualizado);
       setEditing(false);
       setSaved(true);
       enfocar("perfil-editar");

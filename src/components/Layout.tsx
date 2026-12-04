@@ -1,7 +1,6 @@
 import { Outlet, Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { useEffect, useState } from 'react';
-import { getProfile } from '../auth/users';
+import { useState } from 'react';
 import Avatar from './Avatar';
 import Button from './Button';
 import Modal from './Modal';
@@ -35,33 +34,10 @@ const navigationItems = [
 ];
 
 export default function Layout() {
-  const { user, signOut, profileSummary, setProfileSummary } = useAuth();
+  const { user, loading, signOut, profileSummary } = useAuth();
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
-
-  useEffect(() => {
-    if (!user) return;
-    let active = true;
-    getProfile()
-      .then((profile) => {
-        if (active) {
-          setProfileSummary({
-            uid: user.uid,
-            avatar: profile.avatar,
-            username: profile.username,
-          });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setProfileSummary((current) =>
-            current?.uid === user.uid ? current : null,
-          );
-        }
-      });
-    return () => { active = false; };
-  }, [user, setProfileSummary]);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -83,7 +59,7 @@ export default function Layout() {
     try {
       await signOut();
       setLogoutDialogOpen(false);
-      navigate('/ingreso', { replace: true });
+      navigate('/', { replace: true });
     } catch {
       setLogoutError('No pudimos cerrar sesión. Inténtalo de nuevo.');
     } finally {
@@ -92,7 +68,7 @@ export default function Layout() {
   }
 
   return (
-    <div className={`${roomPage ? 'h-[100dvh] min-h-0 overflow-hidden' : 'min-h-screen'} flex w-full flex-col bg-[#070b14] font-sans text-slate-200`}>
+    <div className={`${roomPage ? 'h-[100dvh] min-h-0 overflow-hidden' : 'min-h-screen'} w-full bg-[#070b14] text-slate-200 flex flex-col font-sans`}>
       {/* Encabezado / Navegación */}
       {!authPage && !roomPage && (
         <header className="w-full border-b border-slate-800/80 bg-[#0b101e] px-4 py-3.5 sm:px-6 lg:px-8">
@@ -147,7 +123,7 @@ export default function Layout() {
             </div>
 
             <div className="flex shrink-0 items-center gap-2 text-sm sm:gap-2 lg:gap-4">
-              {user ? (
+              {loading ? null : user ? (
                 <>
                   <Link
                     to="/perfil"
@@ -219,7 +195,7 @@ export default function Layout() {
       )}
 
       {/* Contenido Principal de cada Ruta */}
-      <main className="flex w-full min-h-0 flex-1 flex-col">
+      <main className={`flex-1 w-full flex flex-col${roomPage ? ' min-h-0' : ''}`}>
         <Outlet />
       </main>
 

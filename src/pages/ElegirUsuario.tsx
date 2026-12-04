@@ -2,6 +2,7 @@
 import type { FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { destinoAutenticado } from '../auth/navigation';
 import { ApiError, createProfile } from '../auth/users';
 import Button from '../components/Button';
 import Spinner from '../components/Spinner';
@@ -18,10 +19,15 @@ export default function ElegirUsuario() {
   const navigate = useNavigate();
   const location = useLocation();
   const requested = (location.state as { from?: unknown } | null)?.from;
-  const destination = typeof requested === 'string' && requested.startsWith('/') && !requested.startsWith('//') ? requested : '/panel';
+  const destination = destinoAutenticado(requested);
   useEffect(() => { document.title = 'Elegir nombre de usuario | Study Room'; }, []);
+  useEffect(() => {
+    if (!success || checking || !user) return;
+    const timer = window.setTimeout(() => navigate(destination, { replace: true }), 800);
+    return () => window.clearTimeout(timer);
+  }, [success, checking, user, destination, navigate]);
   if (checking) return <div role="status" className="p-8"><Spinner /> Verificando tu sesión…</div>;
-  if (!user) return <Navigate to="/ingreso" replace />;
+  if (!user) return <Navigate to="/ingreso" replace state={{ from: requested }} />;
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!username.trim()) { setError('Escribe un nombre de usuario.'); fieldRef.current?.focus(); return; }
@@ -29,13 +35,8 @@ export default function ElegirUsuario() {
     setLoading(true); setError('');
     try {
       const profile = await createProfile({ username: username.trim() });
-      setProfileSummary({
-        uid: profile.uid,
-        avatar: profile.avatar,
-        username: profile.username,
-      });
+      setProfileSummary(profile);
       setSuccess(true);
-      window.setTimeout(() => navigate(destination, { replace: true }), 800);
     }
     catch (err) { setError(err instanceof ApiError ? err.detail.campos?.username ?? err.message : 'No se pudo guardar tu nombre de usuario. Inténtalo de nuevo.'); fieldRef.current?.focus(); }
     finally { setLoading(false); }

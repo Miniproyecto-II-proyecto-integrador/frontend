@@ -1,36 +1,42 @@
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Navigate, Outlet, useLocation, useMatch } from 'react-router-dom';
 import Spinner from '../components/Spinner';
 import { useAuth } from './AuthContext';
-import { useEffect, useState } from 'react';
-import { ApiError, getProfile } from './users';
-import { auth } from './firebase';
-import { signOut } from 'firebase/auth';
+import { destinoAutenticado, rutaCompletarPerfil } from './navigation';
+
+export function VerificarSesion({ error = false }: { error?: boolean }) {
+  const { retryProfile } = useAuth();
+  if (!error) {
+    return <div role="status" className="flex items-center justify-center gap-3 p-12"><Spinner /> Verificando tu sesión…</div>;
+  }
+  return <div className="p-8"><p role="alert">No pudimos verificar tu perfil.</p><button type="button" className="mt-3 underline focus-visible:outline-2" onClick={retryProfile}>Reintentar</button></div>;
+}
 
 export default function PrivateRoute() {
-  const { user, loading } = useAuth();
+  const { user, loading, signingOut, profileStatus } = useAuth();
   const location = useLocation();
-  const [result, setResult] = useState<{ uid: string; status: 'ok' | 'missing' | 'error' } | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const from = location.pathname + location.search + location.hash;
+  if (loading || (user && profileStatus === 'loading') || (!user && signingOut)) return <VerificarSesion />;
+  if (!user) return <Navigate to="/ingreso" replace state={{ from }} />;
+  if (profileStatus === 'error') return <VerificarSesion error />;
+  if (profileStatus === 'missing') return <Navigate to={rutaCompletarPerfil(user)} replace state={{ from }} />;
+  return <Outlet />;
+}
+
+export function PublicRoute() {
+  const { user, loading, signingOut, finishSignOut, profileStatus } = useAuth();
+  const { state } = useLocation();
+  const ingreso = useMatch('/ingreso');
+  const { from, deletedUid } = (state as { from?: unknown; deletedUid?: string } | null) ?? {};
+  // La redirección del guard privado cede hasta que se monta el destino del cierre explícito.
   useEffect(() => {
-    if (!user) return;
-    let active = true;
-    getProfile().then((profile) => {
-      if (active) {
-        const complete = profile.perfilCompleto && Boolean(profile.username?.trim());
-        setResult({ uid: user.uid, status: complete ? 'ok' : 'missing' });
-      }
-    }).catch((error: unknown) => {
-      if (!active) return;
-      if (error instanceof ApiError && error.status === 401 && auth) { void signOut(auth); return; }
-      setResult({ uid: user.uid, status: error instanceof ApiError && error.detail.codigo === 'PERFIL_NO_ENCONTRADO' ? 'missing' : 'error' });
-    });
-    return () => { active = false; };
-  }, [user, attempt]);
-  const status = user && result?.uid === user.uid ? result.status : 'loading';
-  if (loading || (user && status === 'loading')) return <div role="status" className="flex items-center justify-center gap-3 p-12"><Spinner /> Verificando tu sesión…</div>;
-  if (!user) return <Navigate to="/ingreso" replace state={{ from: location.pathname + location.search + location.hash }} />;
-  if (status === 'error') return <div className="p-8"><p role="alert">No pudimos verificar tu perfil.</p><button type="button" className="mt-3 underline focus-visible:outline-2" onClick={() => setAttempt((value) => value + 1)}>Reintentar</button></div>;
-  if (status === 'missing' && user.providerData.some((provider) => provider.providerId === 'google.com')) return <Navigate to="/nombre-de-usuario" replace state={{ from: location.pathname + location.search + location.hash }} />;
-  if (status === 'missing') return <Navigate to="/registro" replace state={{ completarPerfil: true }} />;
+    if (signingOut && !user) finishSignOut();
+  }, [signingOut, user, finishSignOut]);
+  if (loading) return <VerificarSesion />;
+  if (!user || (ingreso && deletedUid === user.uid)) return <Outlet />;
+  if (profileStatus === 'loading') return <VerificarSesion />;
+  if (profileStatus === 'error') return <VerificarSesion error />;
+  if (profileStatus === 'complete') return <Navigate to={destinoAutenticado(ingreso ? from : undefined)} replace />;
+  if (ingreso) return <Navigate to={rutaCompletarPerfil(user)} replace state={{ from }} />;
   return <Outlet />;
 }
