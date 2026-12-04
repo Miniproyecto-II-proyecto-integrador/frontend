@@ -1087,7 +1087,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                       ? null
                       : (message.senderUid === user?.uid ? avatarLocal : null) || message.senderAvatar?.trim();
                     return (
-                      <article key={message.id} className={`flex items-start gap-2 ${own ? "flex-row-reverse" : ""}`} aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
+                      <article key={message.id} className={`flex w-full items-start gap-2 ${own ? "justify-end" : "justify-start"}`} aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
                         {avatarAutor ? <Avatar value={avatarAutor} className="size-7 shrink-0" /> : (
                           <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-xs font-bold text-white"
                             style={{ backgroundColor: colorParticipante({ uid: message.senderUid ?? "", displayName: message.senderName, online: true }) }}>
