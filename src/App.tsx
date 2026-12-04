@@ -9,7 +9,7 @@ import Perfil from './pages/Perfil';
 import Sala from './pages/Sala';
 import Ayuda from './pages/Ayuda';
 import NoEncontrada from './pages/NoEncontrada';
-import PrivateRoute from './auth/PrivateRoute';
+import PrivateRoute, { PublicRoute } from './auth/PrivateRoute';
 
 function App() {
   return (
@@ -18,8 +18,10 @@ function App() {
         {/* El Layout envuelve todas las rutas para mantener la estructura común */}
         <Route element={<Layout />}>
           {/* Rutas públicas */}
-          <Route path="/" element={<Inicio />} />
-          <Route path="/ingreso" element={<Ingreso />} />
+          <Route element={<PublicRoute />}>
+            <Route path="/" element={<Inicio />} />
+            <Route path="/ingreso" element={<Ingreso />} />
+          </Route>
           <Route path="/registro" element={<Registro />} />
           <Route path="/nombre-de-usuario" element={<ElegirUsuario />} />
           {import.meta.env.DEV && (

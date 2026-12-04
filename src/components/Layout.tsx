@@ -1,7 +1,6 @@
 import { Outlet, Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { useEffect, useState } from 'react';
-import { getProfile } from '../auth/users';
+import { useState } from 'react';
 import Avatar from './Avatar';
 import Button from './Button';
 import Modal from './Modal';
@@ -35,33 +34,10 @@ const navigationItems = [
 ];
 
 export default function Layout() {
-  const { user, signOut, profileSummary, setProfileSummary } = useAuth();
+  const { user, loading, signOut, profileSummary } = useAuth();
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
-
-  useEffect(() => {
-    if (!user) return;
-    let active = true;
-    getProfile()
-      .then((profile) => {
-        if (active) {
-          setProfileSummary({
-            uid: user.uid,
-            avatar: profile.avatar,
-            username: profile.username,
-          });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setProfileSummary((current) =>
-            current?.uid === user.uid ? current : null,
-          );
-        }
-      });
-    return () => { active = false; };
-  }, [user, setProfileSummary]);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -83,7 +59,7 @@ export default function Layout() {
     try {
       await signOut();
       setLogoutDialogOpen(false);
-      navigate('/ingreso', { replace: true });
+      navigate('/', { replace: true });
     } catch {
       setLogoutError('No pudimos cerrar sesión. Inténtalo de nuevo.');
     } finally {
@@ -147,7 +123,7 @@ export default function Layout() {
             </div>
 
             <div className="flex shrink-0 items-center gap-2 text-sm sm:gap-2 lg:gap-4">
-              {user ? (
+              {loading ? null : user ? (
                 <>
                   <Link
                     to="/perfil"

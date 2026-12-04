@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useLocation } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
 import { getRooms } from "../auth/rooms";
-import { getProfile } from "../auth/users";
 import Button from "../components/Button";
 import CrearSalaModal from "../components/CrearSalaModal";
 import UnirseSalaModal from "../components/UnirseSalaModal";
@@ -47,7 +47,8 @@ function Metrica({
 
 export default function Panel() {
   const location = useLocation();
-  const [username, setUsername] = useState("");
+  const { profileSummary } = useAuth();
+  const username = profileSummary?.username;
   const [salas, setSalas] = useState<Sala[]>([]);
   const [estado, setEstado] = useState<Estado>("cargando");
   const [intento, setIntento] = useState(0);
@@ -68,20 +69,6 @@ export default function Panel() {
     document.title = "Panel | Study Room";
   }, []);
   useEffect(() => () => window.clearTimeout(temporizador.current), []);
-
-  useEffect(() => {
-    let active = true;
-    getProfile()
-      .then((perfil) => {
-        if (active) setUsername(perfil.username);
-      })
-      .catch(() => {
-        /* si falla, el saludo queda sin nombre */
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     let active = true;

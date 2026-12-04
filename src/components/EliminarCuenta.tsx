@@ -9,7 +9,7 @@ import Spinner from "./Spinner";
 import StatusMessage from "./StatusMessage";
 
 export default function EliminarCuenta() {
-  const { signOut } = useAuth();
+  const { user, signOut, retryProfile } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -31,13 +31,14 @@ export default function EliminarCuenta() {
       deletionSucceeded = true;
       setAccountDeleted(true);
       await new Promise<void>((resolve) => window.setTimeout(resolve, 900));
-      navigate("/ingreso", { replace: true, state: { cuentaEliminada: true } });
       await signOut();
+      navigate("/ingreso", { replace: true, state: { cuentaEliminada: true } });
     } catch (cause) {
       if (deletionSucceeded) {
+        retryProfile();
         navigate("/ingreso", {
           replace: true,
-          state: { cuentaEliminada: true, errorCierreSesion: true },
+          state: { cuentaEliminada: true, errorCierreSesion: true, deletedUid: user?.uid },
         });
         return;
       }
