@@ -10,6 +10,7 @@ type ModalProps = {
   /** false mientras hay una acción en curso: bloquea Esc y clic fuera */
   dismissible?: boolean;
   tone?: "default" | "danger";
+  showClose?: boolean;
   children: ReactNode;
 };
 
@@ -21,6 +22,7 @@ export default function Modal({
   onClose,
   dismissible = true,
   tone = "default",
+  showClose = false,
   children,
 }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -56,9 +58,10 @@ export default function Modal({
     >
       {open && (
         <div
-          className={`flex flex-col gap-4 rounded-lg border bg-[#0d1c2d] p-6 shadow-2xl ${tone === "danger" ? "border-red-500/40" : "border-[#1c2b3c]"}`}
+          className={`relative flex flex-col gap-4 rounded-lg border bg-[#0d1c2d] p-6 shadow-2xl ${tone === "danger" ? "border-red-500/40" : "border-[#1c2b3c]"}`}
         >
-          <div className="flex items-start gap-3">
+          {showClose && <button type="button" aria-label="Cerrar diálogo" disabled={!dismissible} onClick={onClose} className="absolute right-2 top-2 grid size-11 place-items-center rounded-md text-lg text-slate-300 hover:bg-white/10">×</button>}
+          <div className={`flex items-start gap-3 ${showClose ? "pr-8" : ""}`}>
             {titleIcon}
             <div>
               <h2 id={titleId} className="text-lg font-semibold text-white">

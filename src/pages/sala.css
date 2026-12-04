@@ -1,0 +1,58 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&icon_names=arrow_back,block,close,content_copy,edit,group,logout,mic,mic_off,refresh,schedule,screen_share,send,shield,video_camera_front,videocam,videocam_off,waving_hand,wifi_off&display=block");
+
+.sala-page {
+  --sala-fondo: #051424;
+  --sala-panel: #0d1c2d;
+  --sala-control: #162536;
+  --sala-borde: #26384b;
+  --sala-azul: #2563eb;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.sala-page .font-mono {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.sala-icono {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  overflow: hidden;
+  font: normal 1rem/1 "Material Symbols Outlined";
+  font-feature-settings: "liga";
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.sala-page :is(button, a, input, [tabindex]):focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.sala-cuadricula {
+  grid-template-columns: repeat(var(--columnas-movil), minmax(0, 1fr));
+}
+
+.sala-cuadricula > article {
+  aspect-ratio: var(--aspecto-movil);
+}
+
+.sala-barra {
+  padding-bottom: max(.375rem, env(safe-area-inset-bottom));
+}
+
+.sala-panel {
+  bottom: calc(3.75rem + max(.375rem, env(safe-area-inset-bottom)));
+}
+
+@media (min-width: 768px) {
+  .sala-cuadricula {
+    grid-template-columns: repeat(var(--columnas-escritorio), minmax(0, 1fr));
+  }
+
+  .sala-cuadricula > article { aspect-ratio: 16 / 9; }
+
+  .sala-barra { padding-bottom: .75rem; }
+}

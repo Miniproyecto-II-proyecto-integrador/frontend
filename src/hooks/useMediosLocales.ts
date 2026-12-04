@@ -1,11 +1,12 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 export type Dispositivo = "camara" | "microfono";
+type TipoFallo = "denegado" | "ausente" | "ocupado" | "otro";
 
 export type EstadoMedio =
   | { estado: "apagado" | "solicitando" }
   | { estado: "activo"; stream: MediaStream }
-  | { estado: "error"; mensaje: string };
+  | { estado: "error"; mensaje: string; tipo: TipoFallo };
 
 type Sesion = { clave: string };
 type Control = {
@@ -18,20 +19,20 @@ const APAGADOS: Record<Dispositivo, EstadoMedio> = {
   microfono: { estado: "apagado" },
 };
 
-function mensajeDeError(error: unknown, dispositivo: string): string {
+function detalleDeError(error: unknown, dispositivo: string): { mensaje: string; tipo: TipoFallo } {
   const nombre = error instanceof Error || error instanceof DOMException ? error.name : "";
   switch (nombre) {
     case "NotAllowedError":
-      return `Permiso denegado para ${dispositivo}. Habilita el acceso en los permisos de este sitio en tu navegador y vuelve a intentarlo.`;
+      return { tipo: "denegado", mensaje: `Bloqueaste el acceso a ${dispositivo}. Aún puedes permanecer en la sala usando tu avatar y el chat.` };
     case "NotFoundError":
-      return `No se encontró ${dispositivo}. Conecta el dispositivo e inténtalo de nuevo.`;
+      return { tipo: "ausente", mensaje: `No se encontró ${dispositivo}.` };
     case "NotReadableError":
     case "AbortError":
-      return `No se pudo acceder a ${dispositivo}. Comprueba que el dispositivo esté conectado y cierra otras aplicaciones que lo estén usando.`;
+      return { tipo: "ocupado", mensaje: `No se pudo acceder a ${dispositivo}. Es posible que otra aplicación esté usando el dispositivo.` };
     case "SecurityError":
-      return `El navegador bloqueó el acceso a ${dispositivo}. Revisa los permisos de este sitio en el navegador y en el sistema.`;
+      return { tipo: "denegado", mensaje: `El navegador bloqueó el acceso a ${dispositivo}.` };
     default:
-      return `No se pudo activar ${dispositivo}. Inténtalo de nuevo.`;
+      return { tipo: "otro", mensaje: `No se pudo activar ${dispositivo}. Inténtalo de nuevo.` };
   }
 }
 
@@ -70,7 +71,7 @@ export function useMediosLocales(clave: string | null) {
 
     if (control.solicitud) {
       if (control.solicitud !== sesion) {
-        actualizar({ estado: "error", mensaje: `Todavía hay una solicitud para ${nombre} pendiente. Responde en el navegador y vuelve a intentarlo.` });
+        actualizar({ estado: "error", tipo: "otro", mensaje: `Todavía hay una solicitud para ${nombre} pendiente. Responde en el navegador y vuelve a intentarlo.` });
       }
       return;
     }
@@ -86,7 +87,7 @@ export function useMediosLocales(clave: string | null) {
       const mensaje = window.isSecureContext
         ? `Este navegador no permite acceder a ${nombre}. Prueba con otro navegador.`
         : `El acceso a ${nombre} requiere abrir la sala mediante HTTPS o en localhost.`;
-      actualizar({ estado: "error", mensaje });
+      actualizar({ estado: "error", tipo: "otro", mensaje });
       return;
     }
 
@@ -105,7 +106,7 @@ export function useMediosLocales(clave: string | null) {
       const dispositivoPerdido = () => {
         control.detener?.();
         control.detener = undefined;
-        actualizar({ estado: "error", mensaje: `Se perdió el acceso a ${nombre}. Comprueba que el dispositivo siga conectado e inténtalo de nuevo.` });
+        actualizar({ estado: "error", tipo: "otro", mensaje: `Se perdió el acceso a ${nombre}. Comprueba que el dispositivo siga conectado e inténtalo de nuevo.` });
       };
       if (!pista || pista.readyState === "ended") {
         detenerPistas(stream);
@@ -119,7 +120,7 @@ export function useMediosLocales(clave: string | null) {
       pista.addEventListener("ended", dispositivoPerdido);
       actualizar({ estado: "activo", stream });
     } catch (error) {
-      if (sesionRef.current === sesion) actualizar({ estado: "error", mensaje: mensajeDeError(error, nombre) });
+      if (sesionRef.current === sesion) actualizar({ estado: "error", ...detalleDeError(error, nombre) });
     } finally {
       control.solicitud = undefined;
     }

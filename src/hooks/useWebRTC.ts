@@ -97,7 +97,10 @@ function gestionarLlamada(
     par.cola = par.cola.then(async () => {
       if (vigente(par)) await operacion();
     }).catch(() => {
-      if (vigente(par)) mostrarError("No se pudo completar la conexión de audio y video con un participante.");
+      if (vigente(par)) {
+        par.estado = "failed";
+        mostrar();
+      }
     });
   }
 
@@ -152,14 +155,16 @@ function gestionarLlamada(
     }
   }
 
-  function ofertar(par: Par) {
+  function ofertar(par: Par, reintento = false) {
     encolar(par, async () => {
-      if (par.pc) return;
+      if (par.pc && !reintento) return;
       const pc = conectar(par);
-      for (const tipo of TIPOS) pc.addTransceiver(tipo, { direction: "sendrecv" });
+      if (!pc.getTransceivers().length) {
+        for (const tipo of TIPOS) pc.addTransceiver(tipo, { direction: "sendrecv" });
+      }
       await adjuntarPistas(par, pc);
       if (!vigente(par)) return;
-      await pc.setLocalDescription(await pc.createOffer());
+      await pc.setLocalDescription(await pc.createOffer({ iceRestart: reintento }));
       emitirDescripcion(par, pc);
     });
   }
@@ -296,6 +301,14 @@ function gestionarLlamada(
   socket.on("disconnect", cancelarConexion);
 
   return {
+    reintentar(socketId: string) {
+      const par = pares.get(socketId);
+      if (par && vigente(par) && (par.estado === "failed" || par.estado === "disconnected")) {
+        par.estado = "connecting";
+        mostrar();
+        ofertar(par, true);
+      }
+    },
     actualizarPistas() {
       publicarMedios();
       for (const par of pares.values()) {
@@ -342,5 +355,9 @@ export function useWebRTC(audio: MediaStreamTrack | null, video: MediaStreamTrac
     };
   }, []);
 
-  return { pares, errorMultimedia, setErrorMultimedia, vincularWebRTC };
+  function reintentarPar(socketId: string) {
+    sesion.current?.reintentar(socketId);
+  }
+
+  return { pares, errorMultimedia, setErrorMultimedia, vincularWebRTC, reintentarPar };
 }
