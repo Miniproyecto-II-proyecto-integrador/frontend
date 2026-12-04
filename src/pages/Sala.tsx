@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { io, type Socket } from "socket.io-client";
+import { io } from "socket.io-client";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../auth/api";
@@ -12,11 +12,11 @@ import {
   type MensajeSala,
   type SalaRespuesta,
 } from "../auth/rooms";
-import Avatar from "../components/Avatar";
 import Button from "../components/Button";
 import Modal from "../components/Modal";
 import Spinner from "../components/Spinner";
 import StatusMessage from "../components/StatusMessage";
+import TarjetaParticipante from "../components/TarjetaParticipante";
 import TextField from "../components/TextField";
 import {
   IconoCamara,
@@ -28,6 +28,8 @@ import {
   IconoParticipantes,
 } from "../components/icons";
 import { useMediosLocales, type Dispositivo, type EstadoMedio } from "../hooks/useMediosLocales";
+import { ERRORES_MULTIMEDIA, useWebRTC } from "../hooks/useWebRTC";
+import type { SocketSala } from "../types/webrtc";
 
 type MensajeUI = MensajeSala & {
   temporal?: boolean;
@@ -136,9 +138,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const { user, getIdToken, profileSummary } = useAuth();
   const claveMedios = preview || (id && user) ? JSON.stringify([preview, id, user?.uid]) : null;
   const { camara, microfono, alternar, liberarTodos } = useMediosLocales(claveMedios);
-  const videoLocalRef = useRef<HTMLVideoElement>(null);
+  const videoLocal = camara.estado === "activo" ? camara.stream : null;
+  const audioLocal = microfono.estado === "activo" ? microfono.stream : null;
+  const { pares, errorMultimedia, setErrorMultimedia, vincularWebRTC } = useWebRTC(
+    audioLocal?.getAudioTracks()[0] ?? null, videoLocal?.getVideoTracks()[0] ?? null,
+  );
 
-  const socketRef = useRef<Socket | null>(null);
+  const socketRef = useRef<SocketSala | null>(null);
+  const reintentarIngresoRef = useRef<(() => void) | null>(null);
+  const historialPendienteRef = useRef<Set<string> | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
   const nearBottomRef = useRef(true);
@@ -175,13 +183,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [deletingRoom, setDeletingRoom] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const leavingRoomRef = useRef(false);
-
-  useEffect(() => {
-    const video = videoLocalRef.current;
-    if (!video || camara.estado !== "activo") return;
-    video.srcObject = camara.stream;
-    return () => { video.srcObject = null; };
-  }, [camara]);
 
   useEffect(() => {
     document.title = preview ? "Vista previa de sala | Study Room" : "Sala | Study Room";
@@ -223,6 +224,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   function salirPorSalaEliminada() {
     if (leavingRoomRef.current) return;
     leavingRoomRef.current = true;
+    historialPendienteRef.current = null;
     liberarTodos();
     socketRef.current?.disconnect();
     setMessages([]);
@@ -232,12 +234,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }
 
   async function loadHistory() {
+    const recibidosDuranteConsulta = new Set<string>();
+    historialPendienteRef.current = recibidosDuranteConsulta;
     setHistoryState("cargando");
     setHistoryError("");
     try {
       const result = await getRoomMessages(id, 50);
+      if (historialPendienteRef.current !== recibidosDuranteConsulta) return;
       setMessages((current) =>
-        mergeUnique(result.messages, current.filter((message) => message.temporal)),
+        mergeUnique(result.messages, current.filter((message) => message.temporal || recibidosDuranteConsulta.has(message.id))),
       );
       setNextCursor(result.nextCursor);
       setHasMore(result.hasMore);
@@ -246,12 +251,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       });
     } catch (error) {
+      if (historialPendienteRef.current !== recibidosDuranteConsulta) return;
       if (error instanceof ApiError && error.status === 404) {
         salirPorSalaEliminada();
         return;
       }
       setHistoryError(error instanceof ApiError ? error.detail.mensaje : "No pudimos recuperar el historial.");
       setHistoryState("error");
+    } finally {
+      if (historialPendienteRef.current === recibidosDuranteConsulta) historialPendienteRef.current = null;
     }
   }
 
@@ -260,65 +268,125 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadHistory();
     // El historial se recarga también al reconectar.
+    return () => { historialPendienteRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, preview]);
+  }, [id, preview, user?.uid]);
 
   useEffect(() => {
-    if (!id || preview) return;
+    if (!id || preview || !user) return;
     leavingRoomRef.current = false;
     let active = true;
+    let liberarWebRTC: (() => void) | undefined;
+    let reintento: number | undefined;
+
+    function indicarError(message: string) {
+      participantJoinPendingRef.current = false;
+      setRoomError(message);
+      setParticipantsError(message);
+      setParticipantsState("error");
+      setConnection("error");
+    }
+
+    function marcarMensajePendiente() {
+      setMessages((current) => current.map((message) => message.estado === "enviando" ? { ...message, estado: "fallido" } : message));
+      setSending(false);
+    }
 
     async function connect() {
       const realtimeUrl = import.meta.env.VITE_REALTIME_URL;
       if (!realtimeUrl) {
-        setConnection("error");
-        setRoomError("El servicio de tiempo real no está configurado.");
-        setParticipantsError("El servicio de tiempo real no está configurado.");
-        setParticipantsState("error");
+        indicarError("El servicio de tiempo real no está configurado.");
         return;
       }
-      const token = await getIdToken();
-      if (!token) {
-        setConnection("error");
-        setRoomError("Tu sesión no es válida. Inicia sesión de nuevo.");
-        setParticipantsError("Tu sesión no es válida. Inicia sesión de nuevo.");
-        setParticipantsState("error");
-        return;
-      }
-      if (!active) return;
+      const token = await getIdToken().catch(() => null);
+      if (!active || leavingRoomRef.current) return;
+      if (!token) return indicarError("Tu sesión no es válida. Inicia sesión de nuevo.");
 
-      socketRef.current?.disconnect();
-      const socket = io(realtimeUrl, {
+      const socket: SocketSala = io(realtimeUrl, {
+        autoConnect: false,
         auth: { token },
         transports: ["websocket", "polling"],
       });
       socketRef.current = socket;
+      liberarWebRTC = vincularWebRTC(socket, id);
 
-      socket.on("connect", () => {
-        setConnection("conectado");
+      let algunaAdmision = false;
+      let admisionActual = false;
+      let renovando = false;
+      let renovacionIntentada = false;
+      let demoraReintento = 1000;
+
+      function cancelarReintento() {
+        window.clearTimeout(reintento);
+        reintento = undefined;
+      }
+
+      function solicitarIngreso() {
+        if (!active || leavingRoomRef.current || !socket.connected || participantJoinPendingRef.current || admisionActual) return;
+        setConnection(algunaAdmision ? "reconectando" : "conectando");
         setRoomError("");
         participantJoinPendingRef.current = true;
         setParticipantsError("");
         setParticipantsState("cargando");
         socket.emit("room:join", { roomId: id });
-      });
+      }
+
+      function reintentar() {
+        if (!active || leavingRoomRef.current || renovando) return;
+        if (socket.connected) solicitarIngreso();
+        else socket.connect();
+      }
+
+      function programarReintento() {
+        if (reintento !== undefined) return;
+        reintento = window.setTimeout(() => {
+          reintento = undefined;
+          reintentar();
+        }, demoraReintento);
+        demoraReintento = Math.min(demoraReintento * 2, 10000);
+      }
+
+      async function renovarSesion() {
+        if (renovando || !active || leavingRoomRef.current) return;
+        cancelarReintento();
+        socket.disconnect();
+        if (renovacionIntentada) return indicarError("Tu sesión no es válida. Inicia sesión de nuevo.");
+        renovacionIntentada = true;
+        renovando = true;
+        setConnection("reconectando");
+        try {
+          const vigente = await user?.getIdToken(true);
+          if (!active || leavingRoomRef.current) return;
+          if (!vigente) return indicarError("Tu sesión no es válida. Inicia sesión de nuevo.");
+          socket.auth = { token: vigente };
+          socket.connect();
+        } catch {
+          if (active && !leavingRoomRef.current) indicarError("No pudimos renovar tu sesión. Inicia sesión de nuevo.");
+        } finally {
+          renovando = false;
+        }
+      }
+
+      reintentarIngresoRef.current = () => {
+        cancelarReintento();
+        renovacionIntentada = false;
+        reintentar();
+      };
+
+      socket.on("connect", solicitarIngreso);
 
       socket.on("disconnect", () => {
+        admisionActual = false;
+        if (leavingRoomRef.current) return;
         setConnection("reconectando");
         participantJoinPendingRef.current = false;
+        marcarMensajePendiente();
         setParticipantsError("Se perdió la sincronización en tiempo real con el servidor de Study Room.");
         setParticipantsState("error");
       });
 
-      socket.io.on("reconnect_attempt", () => setConnection("reconectando"));
-      socket.io.on("reconnect", () => {
-        setConnection("conectado");
-        socket.emit("room:join", { roomId: id });
-        void loadHistory();
-      });
-
-      socket.on("room:joined", (payload: { roomId: string; roomName: string; onlineUsers: { uid: string; displayName: string }[] }) => {
-        if (payload.roomId !== id) return;
+      socket.on("room:joined", (payload) => {
+        if (payload.roomId !== id || leavingRoomRef.current) return;
         setRoomName(payload.roomName);
         setEditName(payload.roomName);
         setConnection("conectado");
@@ -326,6 +394,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         participantJoinPendingRef.current = false;
         setParticipantsError("");
         setParticipantsState("listo");
+        cancelarReintento();
+        demoraReintento = 1000;
+        renovacionIntentada = false;
+        if (!admisionActual && algunaAdmision) void loadHistory();
+        admisionActual = true;
+        algunaAdmision = true;
       });
 
       socket.on("room:updated", (payload: { roomId: string; roomName: string }) => {
@@ -334,18 +408,21 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         setEditName(payload.roomName);
       });
 
-      socket.on("room:error", (payload: { roomId?: string; code: string; message: string }) => {
+      socket.on("room:error", (payload) => {
         if (payload.roomId && payload.roomId !== id) return;
-        setMessages((current) =>
-          current.map((message) => message.estado === "enviando" ? { ...message, estado: "fallido" } : message),
-        );
-        setSending(false);
+        if (ERRORES_MULTIMEDIA.has(payload.code)) {
+          setErrorMultimedia(payload.message);
+          return;
+        }
         if (payload.code === "ROOM_NOT_FOUND") {
           salirPorSalaEliminada();
+        } else if (payload.code === "INVALID_TOKEN") {
+          void renovarSesion();
         } else if (participantJoinPendingRef.current) {
-          participantJoinPendingRef.current = false;
-          setParticipantsError(payload.message || "Se perdió la sincronización en tiempo real con el servidor de Study Room.");
-          setParticipantsState("error");
+          indicarError(payload.message || "Se perdió la sincronización en tiempo real con el servidor de Study Room.");
+          if (payload.code === "AUTH_UNAVAILABLE") programarReintento();
+        } else {
+          marcarMensajePendiente();
         }
       });
 
@@ -356,6 +433,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       socket.on("message:new", (message: MensajeSala) => {
         if (message.roomId !== id) return;
+        historialPendienteRef.current?.add(message.id);
         setMessages((current) => {
           const persistedIndex = current.findIndex(
             (item) => item.temporal && item.estado === "enviando" &&
@@ -383,17 +461,26 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         });
       });
 
-      socket.on("connect_error", () => {
-        setConnection("reconectando");
-        participantJoinPendingRef.current = false;
-        setParticipantsError("Se perdió la sincronización en tiempo real con el servidor de Study Room.");
-        setParticipantsState("error");
+      socket.on("connect_error", (error) => {
+        if (error.message === "INVALID_TOKEN") {
+          void renovarSesion();
+          return;
+        }
+        indicarError("No pudimos conectar con el servicio de tiempo real.");
+        if (socket.active) setConnection("reconectando");
+        else if (error.message === "AUTH_UNAVAILABLE") programarReintento();
       });
+
+      socket.connect();
     }
 
     void connect();
     return () => {
       active = false;
+      window.clearTimeout(reintento);
+      reintentarIngresoRef.current = null;
+      participantJoinPendingRef.current = false;
+      liberarWebRTC?.();
       const socket = socketRef.current;
       if (socket) {
         if (socket.connected) socket.emit("room:leave", { roomId: id });
@@ -403,7 +490,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       socketRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, preview]);
+  }, [id, preview, user?.uid]);
 
   useEffect(() => {
     if (nearBottomRef.current && messages.length) {
@@ -477,21 +564,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }
 
   function retryParticipants() {
-    const socket = socketRef.current;
-    if (!socket) {
+    if (!reintentarIngresoRef.current) {
       setParticipantsError("No se pudo iniciar la conexión con el servidor de Study Room.");
       setParticipantsState("error");
       return;
     }
-
-    participantJoinPendingRef.current = true;
-    setParticipantsError("");
-    setParticipantsState("cargando");
-    if (socket.connected) {
-      socket.emit("room:join", { roomId: id });
-    } else {
-      socket.connect();
-    }
+    reintentarIngresoRef.current();
   }
 
   function handleScroll() {
@@ -537,6 +615,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     setDeleteError("");
     try {
       await deleteRoom(id);
+      leavingRoomRef.current = true;
+      historialPendienteRef.current = null;
       liberarTodos();
       navigate("/panel", { replace: true, state: { roomDeleted: true, deletedByOwner: true } });
     } catch (error) {
@@ -568,6 +648,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }
 
   function leaveRoom() {
+    leavingRoomRef.current = true;
+    historialPendienteRef.current = null;
     liberarTodos();
     const socket = socketRef.current;
     if (socket?.connected) socket.emit("room:leave", { roomId: id });
@@ -613,6 +695,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     const medio = medios[dispositivo];
     return medio.estado === "error" ? [<StatusMessage key={dispositivo} type="error">{medio.mensaje}</StatusMessage>] : [];
   });
+  if (errorMultimedia) erroresMedios.push(<StatusMessage key="webrtc" type="error">{errorMultimedia}</StatusMessage>);
 
   return (
     <section className="sala-page flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-[#07111f]">
@@ -978,28 +1061,34 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             </div>
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col items-center gap-2 px-3 py-3 text-center">
-            <div className="flex min-h-0 w-full max-w-2xl flex-1 items-center justify-center">
-              {camara.estado === "activo" ? (
-                <video ref={videoLocalRef} autoPlay muted playsInline aria-label="Vista previa de tu cámara" className="h-full min-h-0 w-full rounded-lg bg-[#051424] object-contain" />
-              ) : avatarLocal ? (
-                <Avatar value={avatarLocal} className="size-12 sm:size-16" />
-              ) : (
-                <span aria-hidden="true" className="flex size-12 items-center justify-center rounded-full bg-[#172536] text-lg font-semibold text-white sm:size-16">
-                  {inicialParticipante(nombreLocal)}
-                </span>
-              )}
-            </div>
-            <h2 className="w-full shrink-0 truncate text-sm font-semibold text-white">
-              {nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`}
-            </h2>
-            <p role="status" className="shrink-0 text-xs text-slate-400">
-              {camara.estado === "solicitando" ? "Solicitando cámara…" : camara.estado === "activo" ? "Cámara encendida" : "Cámara apagada"}
-              {" · "}
-              {microfono.estado === "solicitando" ? "Solicitando micrófono…" : microfono.estado === "activo" ? "Micrófono encendido" : "Micrófono apagado"}
-            </p>
+          <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
+            <div role="status" className="sr-only">{pares.length} conexiones remotas en la sala</div>
+            <section aria-label="Audio y video de participantes" className="min-h-0 flex-1 overflow-y-auto">
+              <div className={`mx-auto grid min-h-full gap-3 ${pares.length ? "auto-rows-[minmax(9.5rem,1fr)] sm:grid-cols-2" : "max-w-3xl grid-cols-1"}`}>
+                <TarjetaParticipante
+                  nombre={nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`}
+                  avatar={avatarLocal}
+                  stream={videoLocal}
+                  camara={camara.estado === "activo"}
+                  microfono={microfono.estado === "activo"}
+                  estado={camara.estado === "solicitando" || microfono.estado === "solicitando" ? "Solicitando permisos…" : undefined}
+                  local
+                />
+                {pares.map((par) => (
+                  <TarjetaParticipante
+                    key={par.socketId}
+                    nombre={par.uid === user?.uid ? `${nombreLocal} (otra conexión)` : par.displayName}
+                    avatar={par.uid === user?.uid ? avatarLocal : undefined}
+                    stream={par.stream}
+                    camara={par.cameraEnabled}
+                    microfono={par.microphoneEnabled}
+                    estado={par.estado === "failed" ? "No se pudo conectar el audio y video" : par.estado === "disconnected" ? "Audio y video interrumpidos" : par.estado === "connected" ? undefined : "Conectando audio y video…"}
+                  />
+                ))}
+              </div>
+            </section>
             {erroresMedios.length > 0 && (
-              <div className={`max-h-[32dvh] w-full max-w-2xl shrink-0 space-y-2 overflow-y-auto text-left ${panel ? "hidden md:block" : ""}`}>
+              <div className={`mx-auto max-h-[32dvh] w-full max-w-2xl shrink-0 space-y-2 overflow-y-auto ${panel ? "hidden md:block" : ""}`}>
                 {erroresMedios}
               </div>
             )}

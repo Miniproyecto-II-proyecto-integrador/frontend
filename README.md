@@ -80,6 +80,30 @@ backend-realtime actual declara el evento y observa cambios en `nombre` de una
 sala activa para emitirlo a los miembros conectados. El frontend filtra el evento
 por `roomId` y actualiza simultaneamente el encabezado y el formulario de edición.
 
+### Audio y video del Sprint 4
+
+La sala usa el mismo Socket.IO que el chat para intercambiar señales. Los
+navegadores intercambian audio y video mediante WebRTC, con una conexión por
+`socketId`. La captura local arranca apagada y pide permiso para cada dispositivo
+al activarlo. Si falla un permiso o la conexión multimedia, el chat sigue disponible.
+
+Para probar entre dos participantes:
+
+1. Usa un frontend en HTTPS o en `localhost` y configura `VITE_REALTIME_URL`
+   con el backend-realtime que incluye TS-03 y US-09. Verifica que el origen del
+   frontend esté permitido por realtime.
+2. Confirma con el administrador de Render que realtime esté desplegado con
+   `WEBRTC_ICE_SERVERS` configurado. El navegador obtiene esa configuración al
+   ingresar a una sala. Los valores TURN se gestionan en Render.
+3. Entra con dos cuentas a la misma sala desde dos navegadores o dispositivos.
+   Activa la cámara y el micrófono de ambos. Apaga solo la cámara de uno y
+   comprueba que el otro sigue recibiendo su audio y ve el avatar o la inicial.
+   Usa auriculares si haces la prueba con ambos dispositivos cerca. Si el
+   navegador bloquea la reproducción automática, pulsa **Reproducir audio**.
+4. Prueba desde dos redes distintas para verificar el uso de TURN cuando se
+   necesite. Prueba también salir, volver a ingresar y enviar un mensaje con los
+   dispositivos apagados. La etapa visual usa una cuadrícula provisional.
+
 ---
 
 
