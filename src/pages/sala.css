@@ -60,6 +60,10 @@
   justify-self: center;
 }
 
+.sala-presentacion-participantes > article {
+  min-width: 0;
+}
+
 .sala-barra {
   padding-bottom: max(.375rem, env(safe-area-inset-bottom));
 }
@@ -70,4 +74,14 @@
 
 @media (width >= 768px) {
   .sala-barra { padding-bottom: .75rem; }
+
+  .sala-presentacion-participantes {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+    align-content: start;
+    direction: rtl;
+  }
+
+  .sala-presentacion-participantes > article {
+    direction: ltr;
+  }
 }
