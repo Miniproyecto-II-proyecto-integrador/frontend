@@ -93,7 +93,7 @@ export default function TarjetaParticipante({
     <article role="group" aria-label={`Video de ${nombreVisible}, ${estadoCamara}, ${estadoMicrofono}${compartiendoPantalla ? ", está presentando pantalla" : ""}`}
       className={`flex min-w-0 flex-col overflow-hidden rounded-xl border bg-[#112132] ${local ? "border-blue-500/45" : "border-[#26384b]"} ${className}`}>
       {!local && <audio ref={audioRef} autoPlay onPlaying={() => setAudioBloqueado(null)} />}
-      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+      <div className="sala-participante-media relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {stream && (
           <video ref={videoRef} autoPlay playsInline muted
             aria-label={local ? "Vista previa de tu cámara" : `Video de ${nombreVisible}`}
