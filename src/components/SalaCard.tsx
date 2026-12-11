@@ -32,8 +32,9 @@ export default function SalaCard({
           <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
             <IconoParticipantes className="size-3.5 shrink-0" />
             <span>
-              {n}{" "}
-              {n === 1 ? "participante conectado" : "participantes conectados"}{" "}
+              {n === null
+                ? "— participantes conectados"
+                : `${n} ${n === 1 ? "participante conectado" : "participantes conectados"}`}{" "}
               · Creada el {formatoFecha.format(new Date(sala.creadaEn))}
             </span>
           </p>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { io } from "socket.io-client";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { getRooms } from "../auth/rooms";
@@ -17,6 +18,7 @@ import {
 import SalaCard from "../components/SalaCard";
 import Spinner from "../components/Spinner";
 import type { Sala } from "../types/sala";
+import type { SocketSala } from "../types/webrtc";
 
 type Estado = "cargando" | "listo" | "error";
 
@@ -47,10 +49,11 @@ function Metrica({
 
 export default function Panel() {
   const location = useLocation();
-  const { profileSummary } = useAuth();
+  const { profileSummary, user } = useAuth();
   const username = profileSummary?.username;
   const [salas, setSalas] = useState<Sala[]>([]);
   const [estado, setEstado] = useState<Estado>("cargando");
+  const [avisoPresencia, setAvisoPresencia] = useState("");
   const [intento, setIntento] = useState(0);
   const [crearAbierto, setCrearAbierto] = useState(false);
   const [unirseAbierto, setUnirseAbierto] = useState(false);
@@ -80,7 +83,7 @@ export default function Panel() {
               id: sala.id,
               nombre: sala.nombre,
               creadaEn: sala.createdAt,
-              participantesConectados: 0,
+              participantesConectados: null,
             })),
           );
           setEstado("listo");
@@ -93,6 +96,121 @@ export default function Panel() {
       active = false;
     };
   }, [intento]);
+
+  const roomIdsKey = salas.map((sala) => sala.id).join("\n");
+  useEffect(() => {
+    if (estado !== "listo" || !user || !roomIdsKey) return;
+
+    let active = true;
+    let socket: SocketSala | null = null;
+    let renovandoToken = false;
+    let renovoToken = false;
+    const roomIds = roomIdsKey.split("\n");
+
+    async function observarPresencia(
+      authenticatedUser: NonNullable<typeof user>,
+    ) {
+      const realtimeUrl = import.meta.env.VITE_REALTIME_URL;
+      if (!realtimeUrl) {
+        setAvisoPresencia("El servicio de tiempo real no está configurado.");
+        return;
+      }
+
+      const token = await authenticatedUser.getIdToken();
+      if (!active) return;
+
+      socket = io(realtimeUrl, {
+        autoConnect: false,
+        auth: { token },
+        transports: ["websocket", "polling"],
+      });
+      const conexion = socket;
+
+      conexion.on("connect", () => {
+        renovoToken = false;
+        setAvisoPresencia("Sincronizando participantes conectados…");
+        void conexion
+          .timeout(5000)
+          .emitWithAck("presence:watch", { roomIds })
+          .then((respuesta) => {
+            if (!active) return;
+            setAvisoPresencia(
+              respuesta.ok
+                ? ""
+                : "No se pudo obtener la presencia de las salas.",
+            );
+          })
+          .catch(() => {
+            if (active) {
+              setAvisoPresencia(
+                "No se pudo obtener la presencia de las salas. Reintentando…",
+              );
+            }
+          });
+      });
+      conexion.on("presence:count", ({ roomId, count }) => {
+        if (!active || !roomIds.includes(roomId)) return;
+        setSalas((actuales) =>
+          actuales.map((sala) =>
+            sala.id === roomId
+              ? { ...sala, participantesConectados: count }
+              : sala,
+          ),
+        );
+      });
+      conexion.on("disconnect", () => {
+        if (!active) return;
+        setAvisoPresencia("Conexión de presencia interrumpida; reintentando…");
+        setSalas((actuales) =>
+          actuales.map((sala) => ({ ...sala, participantesConectados: null })),
+        );
+      });
+      conexion.on("connect_error", (error) => {
+        if (!active) return;
+        if (error.message === "INVALID_TOKEN" && !renovandoToken && !renovoToken) {
+          renovandoToken = true;
+          renovoToken = true;
+          void authenticatedUser
+            .getIdToken(true)
+            .then((tokenActualizado) => {
+              if (!active) return;
+              conexion.auth = { token: tokenActualizado };
+              conexion.connect();
+            })
+            .catch(() => {
+              if (active) {
+                setAvisoPresencia(
+                  "No se pudo validar la sesión para actualizar la presencia.",
+                );
+              }
+            })
+            .finally(() => {
+              renovandoToken = false;
+            });
+          return;
+        }
+        setAvisoPresencia(
+          "No se pudo conectar al servicio de presencia. Reintentando…",
+        );
+      });
+
+      conexion.connect();
+    }
+
+    void observarPresencia(user).catch(() => {
+      if (active) {
+        setAvisoPresencia(
+          "No se pudo conectar al servicio de presencia. Reintentando…",
+        );
+      }
+    });
+
+    return () => {
+      active = false;
+      socket?.removeAllListeners();
+      socket?.disconnect();
+    };
+  }, [estado, roomIdsKey, user]);
 
   function reintentar() {
     setEstado("cargando");
@@ -232,13 +350,24 @@ export default function Panel() {
         )}
 
         {estado === "listo" && salas.length > 0 && (
-          <ul className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {salas.map((sala) => (
-              <li key={sala.id} className="flex">
-                <SalaCard sala={sala} onCopiar={copiarId} />
-              </li>
-            ))}
-          </ul>
+          <>
+            {(avisoPresencia ||
+              salas.some((sala) => sala.participantesConectados === null)) && (
+              <p
+                role="status"
+                className="mb-4 text-sm text-slate-400"
+              >
+                {avisoPresencia || "Conectando con el servicio de presencia…"}
+              </p>
+            )}
+            <ul className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {salas.map((sala) => (
+                <li key={sala.id} className="flex">
+                  <SalaCard sala={sala} onCopiar={copiarId} />
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
 

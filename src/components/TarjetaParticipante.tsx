@@ -33,6 +33,7 @@ export default function TarjetaParticipante({
   className = "",
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [audioBloqueado, setAudioBloqueado] = useState<MediaStream | null>(null);
   const nombreVisible = nombre.trim() || "Usuario";
   const visible = Boolean(!compartiendoPantalla && !camaraPausada && camara && stream?.getVideoTracks().length);
@@ -48,17 +49,45 @@ export default function TarjetaParticipante({
     let vigente = true;
     video.srcObject = stream;
     void video.play().catch((error: unknown) => {
-      if (vigente && !local && error instanceof DOMException && error.name === "NotAllowedError") setAudioBloqueado(stream);
+      if (
+        vigente &&
+        !local &&
+        stream.getAudioTracks().some((track) => track.readyState === "live") &&
+        error instanceof DOMException &&
+        error.name === "NotAllowedError"
+      ) {
+        setAudioBloqueado(stream);
+      }
     });
+    const audio = audioRef.current;
+    const reproducirAudioDisponible = () => {
+      if (!audio || !stream.getAudioTracks().some((track) => track.readyState === "live")) return;
+      void audio.play().then(() => {
+        if (vigente) setAudioBloqueado(null);
+      }).catch((error: unknown) => {
+        if (vigente && error instanceof DOMException && error.name === "NotAllowedError") {
+          setAudioBloqueado(stream);
+        }
+      });
+    };
+    if (audio && !local) {
+      audio.srcObject = stream;
+      stream.addEventListener("addtrack", reproducirAudioDisponible);
+      reproducirAudioDisponible();
+    }
     return () => {
       vigente = false;
       video.srcObject = null;
+      if (audio) {
+        stream.removeEventListener("addtrack", reproducirAudioDisponible);
+        audio.srcObject = null;
+      }
     };
   }, [stream, local]);
 
   async function reproducir() {
     try {
-      await videoRef.current?.play();
+      await audioRef.current?.play();
       setAudioBloqueado(null);
     } catch {
       setAudioBloqueado(stream);
@@ -70,10 +99,17 @@ export default function TarjetaParticipante({
       className={`flex min-w-0 flex-col overflow-hidden rounded-xl border bg-[#112132] ${local ? "border-blue-500/45" : "border-[#26384b]"} ${className}`}>
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {stream && (
-          <video ref={videoRef} autoPlay playsInline muted={local}
-            aria-label={local ? "Vista previa de tu cámara" : `Audio y video de ${nombreVisible}`}
+          <video ref={videoRef} autoPlay playsInline muted
+            aria-label={local ? "Vista previa de tu cámara" : `Video de ${nombreVisible}`}
             className={`absolute inset-0 h-full w-full bg-[#051424] object-contain md:object-cover ${local ? "-scale-x-100" : ""} ${visible ? "" : "opacity-0"}`}
-            onPlaying={() => setAudioBloqueado(null)}
+          />
+        )}
+        {!local && stream && (
+          <audio
+            ref={audioRef}
+            autoPlay
+            aria-label={`Audio de ${nombreVisible}`}
+            className="sr-only"
           />
         )}
         {!visible && <div className="flex flex-col items-center gap-2 px-1 text-center">

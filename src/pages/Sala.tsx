@@ -766,7 +766,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         timeout: TIMEOUT_CONEXION_MS,
       });
       socketRef.current = socket;
-      liberarWebRTC = vincularWebRTC(socket, id);
+      liberarWebRTC = vincularWebRTC(socket, id, mostrarErrorMultimedia);
 
       let algunaAdmision = false;
       let admisionActual = false;
