@@ -1321,6 +1321,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const admitido = preview || inicioSesion?.id === id;
   const totalTarjetas = pares.length + 1;
   const participantesActivos = Math.max(totalTarjetas, preview ? 1 : participants.length);
+  const hayPresentadorPantalla = Boolean(presentadorPantalla);
   const presentacionLocal = Boolean(presentadorPantalla && presentadorPantalla.socketId === socketIdLocal);
   const parPresentador = presentadorPantalla
     ? pares.find((par) => par.socketId === presentadorPantalla.socketId)
@@ -1358,7 +1359,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         estado={solicitandoMedios ? "Solicitando acceso…" : undefined}
         camaraPausada={camaraPausadaPorPantalla}
         local
-        className={presentadorPantalla ? "h-20 w-auto min-w-0 md:h-36 md:w-48 md:shrink-0" : ""}
+        className={presentadorPantalla ? "h-20 w-auto min-w-0 md:h-auto md:w-full md:shrink-0" : ""}
       />
       {pares.map((par) => {
         const otraConexion = par.uid === user?.uid;
@@ -1375,7 +1376,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             estado={fallo ? "Fallo de conexión" : par.estado === "connected" ? undefined : "Conectando…"}
             reintentar={fallo ? () => reintentarPar(par.socketId) : undefined}
             compartiendoPantalla={compartiendo}
-            className={presentadorPantalla ? "h-20 w-auto min-w-0 md:h-36 md:w-48 md:shrink-0" : ""}
+            className={presentadorPantalla ? "h-20 w-auto min-w-0 md:h-auto md:w-full md:shrink-0" : ""}
           />
         );
       })}
@@ -1415,7 +1416,13 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       window.cancelAnimationFrame(frame);
       observador.disconnect();
     };
-  }, [admitido, totalTarjetas]);
+  }, [admitido, totalTarjetas, hayPresentadorPantalla]);
+
+  useEffect(() => {
+    if (!avisoPantalla) return;
+    const timeout = window.setTimeout(() => setAvisoPantalla(""), 4000);
+    return () => window.clearTimeout(timeout);
+  }, [avisoPantalla]);
 
   if (salio) return (
     <section key="confirmacion-salida" className="sala-page grid min-h-0 flex-1 place-items-center overflow-y-auto bg-[var(--sala-fondo)] p-4">
@@ -1444,6 +1451,25 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           }`}
         >
           {copyToast.mensaje}
+        </div>
+      )}
+      {avisoPantalla && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-3 z-[60] flex w-[calc(100%-1.5rem)] max-w-sm items-center gap-2 rounded-lg border border-blue-500/35 bg-blue-950/95 px-3 py-2 text-sm text-blue-100 shadow-xl md:bottom-5 md:right-4"
+        >
+          <IconoSalaUX nombre="info" className="shrink-0 text-blue-300" />
+          <span className="min-w-0 flex-1">{avisoPantalla}</span>
+          <button
+            type="button"
+            aria-label="Cerrar aviso de presentación"
+            onClick={() => setAvisoPantalla("")}
+            className="grid size-8 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+          >
+            <IconoSalaUX nombre="close" />
+          </button>
         </div>
       )}
       <div id="a11y-announcer" aria-live="polite" aria-atomic="false">
@@ -1523,19 +1549,23 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               </div>
             )}
             {!pantallaDisponible && !preview && (
-              <div id="ayuda-compartir-pantalla" role="status" className="flex shrink-0 items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-950/40 p-3 text-amber-100">
-                <IconoSalaUX nombre="screen_share" className="mt-0.5 shrink-0 text-amber-300" />
+              <div id="ayuda-compartir-pantalla" role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-950/40 p-2 text-amber-100 md:items-start md:gap-3 md:p-3">
+                <IconoSalaUX nombre="screen_share" className="shrink-0 text-amber-300" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold">Compartir pantalla no está disponible en este navegador</p>
-                  <p className="mt-0.5 text-xs text-amber-200">
+                  <p className="text-xs font-semibold md:text-sm">
+                    <span className="md:hidden">Pantalla no disponible</span>
+                    <span className="hidden md:inline">Compartir pantalla no está disponible en este navegador</span>
+                  </p>
+                  <p className="sr-only md:not-sr-only md:mt-0.5 md:text-xs md:text-amber-200">
                     {!window.isSecureContext
                       ? "La sala debe abrirse con HTTPS o en localhost para permitir la captura de pantalla."
                       : "Tu navegador no permite capturar la pantalla. Prueba con Chrome, Edge o Firefox actualizado."}
                   </p>
-                  {detalleCompatibilidad && <p className="mt-1 text-xs text-amber-100">{detalleCompatibilidad}</p>}
+                  {detalleCompatibilidad && <p className="sr-only md:not-sr-only md:mt-1 md:text-xs md:text-amber-100">{detalleCompatibilidad}</p>}
                 </div>
-                <Button variant="secondary" onClick={volverAIntentarCompatibilidad} className="min-h-10 shrink-0 !px-2 !py-1 !text-xs">
-                  Volver a intentar
+                <Button variant="secondary" onClick={volverAIntentarCompatibilidad} aria-label="Volver a intentar compartir pantalla" className="min-h-10 shrink-0 !px-2 !py-1 !text-[10px] md:!text-xs">
+                  <span className="md:hidden">Reintentar</span>
+                  <span className="hidden md:inline">Volver a intentar</span>
                 </Button>
               </div>
             )}
@@ -1553,20 +1583,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             )}
             {errorMultimedia && <StatusMessage type="error">{errorMultimedia}</StatusMessage>}
             {errorPantalla && presentadorPantalla && <StatusMessage type="error">{errorPantalla}</StatusMessage>}
-            {avisoPantalla && (
-              <div role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-blue-500/35 bg-blue-950/30 px-3 py-2 text-sm text-blue-100">
-                <IconoSalaUX nombre="info" className="shrink-0 text-blue-300" />
-                <span className="min-w-0 flex-1">{avisoPantalla}</span>
-                <button
-                  type="button"
-                  aria-label="Cerrar aviso de presentación"
-                  onClick={() => setAvisoPantalla("")}
-                  className="grid size-9 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
-                >
-                  <IconoSalaUX nombre="close" />
-                </button>
-              </div>
-            )}
             {pantallaCargando && !presentadorPantalla && (
               <div role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-blue-500/35 bg-[var(--sala-panel)] px-3 py-2 text-sm text-slate-200">
                 <Spinner />
@@ -1618,40 +1634,42 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <section aria-label={presentadorPantalla ? "Pantalla compartida y participantes" : "Audio y video de participantes"} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4">
                 {presentadorPantalla ? (
                   <>
-                    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-                      <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-control)] p-2 sm:px-3">
-                        <span className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold ${
-                          presentacionLocal
-                            ? "bg-emerald-950/70 text-emerald-300"
-                            : "bg-blue-950/70 text-blue-200"
-                        }`}>
-                          <span className={`size-2 rounded-full ${presentacionLocal ? "bg-emerald-400" : "bg-blue-400"}`} />
-                          {presentacionLocal ? "Estás presentando" : `${nombrePresentador} está presentando`}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate rounded bg-[#051424] px-2 py-1 text-xs text-slate-300" title={etiquetaPantalla}>
-                          {etiquetaPantalla}
-                        </span>
-                        {presentacionLocal && (
-                          <Button
-                            onClick={() => setConfirmarDetenerPantalla(true)}
-                            disabled={pantallaCargando}
-                            aria-label="Dejar de compartir pantalla"
-                            className="min-h-10 !bg-red-700 !px-3 !py-1.5 text-xs hover:!bg-red-800"
-                          >
-                            {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" />}
-                            {pantallaCargando ? "Finalizando…" : "Dejar de compartir"}
-                          </Button>
-                        )}
+                    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 md:grid-cols-[minmax(0,1fr)_clamp(11rem,22%,22rem)] md:grid-rows-1 md:gap-3">
+                      <div className="flex min-h-0 min-w-0 flex-col gap-2">
+                        <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-control)] p-2 sm:px-3">
+                          <span className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold ${
+                            presentacionLocal
+                              ? "bg-emerald-950/70 text-emerald-300"
+                              : "bg-blue-950/70 text-blue-200"
+                          }`}>
+                            <span className={`size-2 rounded-full ${presentacionLocal ? "bg-emerald-400" : "bg-blue-400"}`} />
+                            {presentacionLocal ? "Estás presentando" : `${nombrePresentador} está presentando`}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate rounded bg-[#051424] px-2 py-1 text-xs text-slate-300" title={etiquetaPantalla}>
+                            {etiquetaPantalla}
+                          </span>
+                          {presentacionLocal && (
+                            <Button
+                              onClick={() => setConfirmarDetenerPantalla(true)}
+                              disabled={pantallaCargando}
+                              aria-label="Dejar de compartir pantalla"
+                              className="min-h-10 !bg-red-700 !px-3 !py-1.5 text-xs hover:!bg-red-800"
+                            >
+                              {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" />}
+                              {pantallaCargando ? "Finalizando…" : "Dejar de compartir"}
+                            </Button>
+                          )}
+                        </div>
+                        <VideoCompartido stream={streamPresentado} nombre={nombrePresentador} />
                       </div>
-                      <VideoCompartido stream={streamPresentado} nombre={nombrePresentador} />
-                    </div>
-                    <div className="flex shrink-0 flex-col gap-2">
-                      {!presentacionLocal && <p role="status" className="text-xs text-blue-200 md:hidden">
-                        {nombrePresentador} está presentando. Podrás compartir cuando termine.
-                      </p>}
-                      <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-300">Participantes</h2>
-                      <div role="group" aria-label="Participantes de la sala" className="sala-presentacion-participantes sala-video-scroll grid max-h-48 grid-cols-2 gap-2 overflow-y-auto md:flex md:h-36 md:max-h-none md:overflow-x-auto md:overflow-y-hidden md:pb-1">
-                        {tarjetasParticipantes}
+                      <div className="flex min-h-0 min-w-0 flex-col gap-2 md:overflow-hidden">
+                        {!presentacionLocal && <p role="status" className="text-xs text-blue-200 md:hidden">
+                          {nombrePresentador} está presentando. Podrás compartir cuando termine.
+                        </p>}
+                        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-300">Participantes</h2>
+                        <div role="group" aria-label="Participantes de la sala" className="sala-presentacion-participantes sala-video-scroll grid max-h-48 grid-cols-2 gap-2 overflow-y-auto md:min-h-0 md:flex-1 md:max-h-none md:overflow-y-auto md:pb-1">
+                          {tarjetasParticipantes}
+                        </div>
                       </div>
                     </div>
                   </>
