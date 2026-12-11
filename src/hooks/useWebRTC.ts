@@ -45,6 +45,8 @@ function gestionarLlamada(
   let ingresoConfirmado = false;
   let timeoutSenales: number | undefined;
   let publicado: string | undefined;
+  let versionPublicacion = 0;
+  let pistaVideoReemplazo: MediaStreamTrack | null | undefined;
 
   function mostrar() {
     mostrarPares([...pares.values()].map(({ identidad, stream, estado }) => ({ ...identidad, stream, estado })));
@@ -79,6 +81,8 @@ function gestionarLlamada(
     listaInicial = undefined;
     senalesPrevias.length = 0;
     publicado = undefined;
+    pistaVideoReemplazo = undefined;
+    versionPublicacion++;
   }
 
   function cancelarConexion() {
@@ -139,19 +143,37 @@ function gestionarLlamada(
       const transceptores = pc.getTransceivers().filter((item) => item.receiver.track.kind === tipo);
       // Tras un rollback pueden quedar transceptores sin asociar a la descripción actual.
       const transceptor = transceptores.find((item) => item.mid !== null) ?? transceptores[0];
-      const pista = obtenerPistas()[tipo];
+      const pista = tipo === "video" && pistaVideoReemplazo !== undefined
+        ? pistaVideoReemplazo
+        : obtenerPistas()[tipo];
       if (transceptor && transceptor.sender.track !== pista) await transceptor.sender.replaceTrack(pista);
     }
   }
 
-  function publicarMedios() {
+  async function publicarMedios() {
     if (!admitido || !socket.connected) return;
     const { video, audio } = obtenerPistas();
-    const estado = { cameraEnabled: video?.readyState === "live", microphoneEnabled: audio?.readyState === "live" };
+    const estado = {
+      cameraEnabled: pistaVideoReemplazo === undefined && video?.readyState === "live" && video.enabled,
+      microphoneEnabled: audio?.readyState === "live" && audio.enabled,
+    };
     const clave = JSON.stringify(estado);
     if (publicado === clave) return;
-    publicado = clave;
-    socket.emit("media:state", { roomId, ...estado });
+    const version = ++versionPublicacion;
+    try {
+      const respuesta = await socket.timeout(5000).emitWithAck("media:state", { roomId, ...estado });
+      if (!admitido || !socket.connected || version !== versionPublicacion) return;
+      if (!respuesta.ok) {
+        mostrarError(respuesta.message);
+        return;
+      }
+      publicado = clave;
+      mostrarError("");
+    } catch {
+      if (admitido && socket.connected && version === versionPublicacion) {
+        mostrarError("No pudimos sincronizar el estado de cámara y micrófono.");
+      }
+    }
   }
 
   function intentarAdmitir() {
@@ -340,11 +362,49 @@ function gestionarLlamada(
       }
     },
     actualizarPistas() {
-      publicarMedios();
+      void publicarMedios();
       for (const par of pares.values()) {
         const pc = par.pc;
         if (pc) encolar(par, () => adjuntarPistas(par, pc));
       }
+    },
+    reemplazarPistaVideo(pista: MediaStreamTrack | null) {
+      pistaVideoReemplazo = pista;
+      void publicarMedios();
+      const cambios = [...pares.values()].flatMap((par) => {
+        const pc = par.pc;
+        if (!pc) return [];
+        const cambio = par.cola.then(async () => {
+          if (vigente(par)) await adjuntarPistas(par, pc);
+        });
+        par.cola = cambio.catch(() => {
+          if (vigente(par)) {
+            par.estado = "failed";
+            mostrar();
+          }
+        });
+        return [cambio];
+      });
+      return Promise.all(cambios).then(() => undefined);
+    },
+    restaurarPistaVideo() {
+      pistaVideoReemplazo = undefined;
+      void publicarMedios();
+      const cambios = [...pares.values()].flatMap((par) => {
+        const pc = par.pc;
+        if (!pc) return [];
+        const cambio = par.cola.then(async () => {
+          if (vigente(par)) await adjuntarPistas(par, pc);
+        });
+        par.cola = cambio.catch(() => {
+          if (vigente(par)) {
+            par.estado = "failed";
+            mostrar();
+          }
+        });
+        return [cambio];
+      });
+      return Promise.all(cambios).then(() => undefined);
     },
     cerrar() {
       socket.off("webrtc:ice-servers", alRecibirIce);
@@ -389,5 +449,15 @@ export function useWebRTC(audio: MediaStreamTrack | null, video: MediaStreamTrac
     sesion.current?.reintentar(socketId);
   }
 
-  return { pares, errorMultimedia, setErrorMultimedia, vincularWebRTC, reintentarPar };
+  return {
+    pares,
+    errorMultimedia,
+    setErrorMultimedia,
+    vincularWebRTC,
+    reintentarPar,
+    reemplazarPistaVideo: (pista: MediaStreamTrack | null) =>
+      sesion.current?.reemplazarPistaVideo(pista) ?? Promise.resolve(),
+    restaurarPistaVideo: () =>
+      sesion.current?.restaurarPistaVideo() ?? Promise.resolve(),
+  };
 }

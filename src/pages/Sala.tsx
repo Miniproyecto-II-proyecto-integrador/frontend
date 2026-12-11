@@ -20,10 +20,11 @@ import Spinner from "../components/Spinner";
 import StatusMessage from "../components/StatusMessage";
 import TarjetaParticipante from "../components/TarjetaParticipante";
 import TextField from "../components/TextField";
+import VideoCompartido from "../components/VideoCompartido";
 import { IconoChat } from "../components/icons";
 import { useMediosLocales, type Dispositivo, type EstadoMedio } from "../hooks/useMediosLocales";
 import { ERRORES_MULTIMEDIA, useWebRTC } from "../hooks/useWebRTC";
-import type { SocketSala } from "../types/webrtc";
+import type { PresentadorPantalla, SocketSala } from "../types/webrtc";
 import "./sala.css";
 
 type MensajeUI = MensajeSala & {
@@ -99,7 +100,8 @@ function columnasPreferidas(cantidad: number) {
 }
 
 function calcularDistribucionCuadricula(ancho: number, alto: number, cantidad: number, espacioX: number, espacioY: number): DistribucionCuadricula {
-  const maxColumnas = Math.max(1, Math.min(cantidad, Math.floor((ancho + espacioX) / (ANCHO_MINIMO_TARJETA + espacioX))));
+  const anchoMinimoTarjeta = ancho < 768 ? 140 : ANCHO_MINIMO_TARJETA;
+  const maxColumnas = Math.max(1, Math.min(cantidad, Math.floor((ancho + espacioX) / (anchoMinimoTarjeta + espacioX))));
   const distribuciones: DistribucionCuadricula[] = [];
 
   for (let columnas = 1; columnas <= maxColumnas; columnas += 1) {
@@ -109,7 +111,7 @@ function calcularDistribucionCuadricula(ancho: number, alto: number, cantidad: n
       ((alto - espacioY * (filas - 1)) / filas) * PROPORCION_TARJETA,
       ANCHO_MAXIMO_TARJETA,
     ));
-    if (anchoTarjeta < ANCHO_MINIMO_TARJETA) continue;
+    if (anchoTarjeta < anchoMinimoTarjeta) continue;
     distribuciones.push({
       columnas,
       ancho: anchoTarjeta,
@@ -133,7 +135,7 @@ function calcularDistribucionCuadricula(ancho: number, alto: number, cantidad: n
 
   const columnas = maxColumnas;
   const anchoTarjeta = Math.max(1, Math.min(
-    ANCHO_MINIMO_TARJETA,
+    anchoMinimoTarjeta,
     Math.floor((ancho - espacioX * (columnas - 1)) / columnas),
   ));
   return {
@@ -154,31 +156,39 @@ function RelojSala({ desde }: { desde: number | null }) {
   return <b className="font-mono text-white">{desde === null ? "—:—" : `${String(Math.floor(segundos / 60)).padStart(2, "0")}:${String(segundos % 60).padStart(2, "0")}`}</b>;
 }
 
-function BotonMedioLocal({ dispositivo, estado, onClick }: {
+function BotonMedioLocal({ dispositivo, estado, onClick, pausado = false }: {
   dispositivo: Dispositivo;
   estado: EstadoMedio["estado"];
   onClick: () => void;
+  pausado?: boolean;
 }) {
-  const activo = estado === "activo";
+  const activo = estado === "activo" && !pausado;
   const solicitando = estado === "solicitando";
   const nombre = dispositivo === "camara" ? "Cámara" : "Micrófono";
   const esCamara = dispositivo === "camara";
   const icono = esCamara ? (activo ? "videocam" : "videocam_off") : (activo ? "mic" : "mic_off");
+  const etiquetaPausada = esCamara && pausado;
 
   return (
     <Button
       variant="secondary"
-      aria-label={nombre}
-      title={`${nombre} ${activo ? "encendido" : "apagado"}`}
+      aria-label={etiquetaPausada
+        ? "Cámara pausada mientras compartes pantalla"
+        : solicitando ? `Solicitando acceso a ${nombre.toLocaleLowerCase("es-CO")}` : `${activo ? "Apagar" : "Activar"} ${nombre.toLocaleLowerCase("es-CO")}`}
+      title={etiquetaPausada ? "Cámara pausada mientras compartes pantalla" : `${nombre} ${activo ? "encendido" : "apagado"}`}
       aria-pressed={activo}
       aria-busy={solicitando}
-      disabled={solicitando}
+      disabled={solicitando || etiquetaPausada}
       onClick={onClick}
       className="min-h-12 min-w-0 !gap-1 !bg-[var(--sala-control)] !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs"
     >
-      {solicitando ? <Spinner /> : <IconoSalaUX nombre={icono} className={activo ? "text-emerald-400" : "text-red-300"} />}
-      <span className="md:hidden" aria-hidden="true">{esCamara ? "Cám." : "Voz"} {activo ? "on" : "off"}</span>
-      <span className="hidden md:inline">{solicitando ? "Solicitando…" : `${nombre} ${activo ? (esCamara ? "encendida" : "encendido") : (esCamara ? "apagada" : "apagado")}`}</span>
+      {solicitando ? <Spinner /> : <IconoSalaUX nombre={icono} className={etiquetaPausada ? "text-amber-300" : activo ? "text-emerald-400" : "text-red-300"} />}
+      <span className="md:hidden" aria-hidden="true">
+        {etiquetaPausada ? "Pausada" : esCamara
+          ? `Cám. ${activo ? "encendida" : "apagada"}`
+          : `Mic. ${activo ? "encendido" : "apagado"}`}
+      </span>
+      <span className="hidden md:inline">{etiquetaPausada ? "Cámara pausada" : solicitando ? "Solicitando…" : `${nombre} ${activo ? (esCamara ? "encendida" : "encendido") : (esCamara ? "apagada" : "apagado")}`}</span>
     </Button>
   );
 }
@@ -227,11 +237,26 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const { camara, microfono, alternar, liberarTodos } = useMediosLocales(claveMedios);
   const videoLocal = camara.estado === "activo" ? camara.stream : null;
   const audioLocal = microfono.estado === "activo" ? microfono.stream : null;
-  const { pares, errorMultimedia, setErrorMultimedia, vincularWebRTC, reintentarPar } = useWebRTC(
+  const {
+    pares,
+    errorMultimedia,
+    setErrorMultimedia,
+    vincularWebRTC,
+    reintentarPar,
+    reemplazarPistaVideo,
+    restaurarPistaVideo,
+  } = useWebRTC(
     audioLocal?.getAudioTracks()[0] ?? null, videoLocal?.getVideoTracks()[0] ?? null,
   );
 
   const socketRef = useRef<SocketSala | null>(null);
+  const capturaPantallaRef = useRef<MediaStream | null>(null);
+  const pistaCamaraPausadaRef = useRef<MediaStreamTrack | null>(null);
+  const presentadorPantallaRef = useRef<PresentadorPantalla | null>(null);
+  const pistaPantallaTerminadaRef = useRef<(() => void) | null>(null);
+  const detenerPantallaRef = useRef<((reason: "stopped" | "lost", notificar: boolean) => Promise<void>) | null>(null);
+  const detenerPantallaEnCursoRef = useRef(false);
+  const solicitudPantallaRef = useRef({ version: 0 });
   const reintentarIngresoRef = useRef<(() => void) | null>(null);
   const historialPendienteRef = useRef<Set<string> | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -246,6 +271,16 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const owner = !preview && hostRoom?.id === id && hostRoom?.uid === user?.uid;
   const [connection, setConnection] = useState<"conectando" | "conectado" | "reconectando" | "error">(preview ? "conectado" : "conectando");
   const [connectionFailure, setConnectionFailure] = useState<"conexion" | "ingreso" | null>(null);
+  const [socketIdLocal, setSocketIdLocal] = useState("");
+  const [capturaPantalla, setCapturaPantalla] = useState<MediaStream | null>(null);
+  const [presentadorPantalla, setPresentadorPantalla] = useState<PresentadorPantalla | null>(null);
+  const [pantallaCargando, setPantallaCargando] = useState(false);
+  const [estadoOperacionPantalla, setEstadoOperacionPantalla] = useState<"iniciando" | "deteniendo" | null>(null);
+  const [camaraPausadaPorPantalla, setCamaraPausadaPorPantalla] = useState(false);
+  const [errorPantalla, setErrorPantalla] = useState("");
+  const [avisoPantalla, setAvisoPantalla] = useState("");
+  const [detalleCompatibilidad, setDetalleCompatibilidad] = useState("");
+  const [confirmarDetenerPantalla, setConfirmarDetenerPantalla] = useState(false);
   const [distribucionCuadricula, setDistribucionCuadricula] = useState<DistribucionCuadricula>({
     columnas: 1,
     ancho: ANCHO_MINIMO_TARJETA,
@@ -289,6 +324,209 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [deletingRoom, setDeletingRoom] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const leavingRoomRef = useRef(false);
+
+  function actualizarCapturaPantalla(stream: MediaStream | null) {
+    capturaPantallaRef.current = stream;
+    setCapturaPantalla(stream);
+  }
+
+  function actualizarPresentadorPantalla(presentador: PresentadorPantalla | null) {
+    presentadorPantallaRef.current = presentador;
+    setPresentadorPantalla(presentador);
+  }
+
+  function obtenerPresentadorPantallaActual(): PresentadorPantalla | null {
+    return presentadorPantallaRef.current;
+  }
+
+  function anunciar(mensaje: string) {
+    if (anunciadorRef.current) anunciadorRef.current.textContent = mensaje;
+  }
+
+  function pausarCamaraParaPresentacion() {
+    const pista = videoLocal?.getVideoTracks()[0];
+    if (camara.estado !== "activo" || !pista || pista.readyState !== "live" || !pista.enabled) return;
+    pista.enabled = false;
+    pistaCamaraPausadaRef.current = pista;
+    setCamaraPausadaPorPantalla(true);
+  }
+
+  function restaurarCamaraTrasPresentacion() {
+    const pista = pistaCamaraPausadaRef.current;
+    if (pista?.readyState === "live") pista.enabled = true;
+    pistaCamaraPausadaRef.current = null;
+    setCamaraPausadaPorPantalla(false);
+  }
+
+  async function detenerPantalla(reason: "stopped" | "lost" = "stopped", notificar = true) {
+    const stream = capturaPantallaRef.current;
+    const socket = socketRef.current;
+    const esPresentador = Boolean(socket?.id && presentadorPantallaRef.current?.socketId === socket.id);
+    if ((!stream && !esPresentador) || detenerPantallaEnCursoRef.current) return;
+    detenerPantallaEnCursoRef.current = true;
+    setPantallaCargando(true);
+    setEstadoOperacionPantalla("deteniendo");
+    setErrorPantalla("");
+    let fallo: string | null = null;
+
+    try {
+      if (notificar && esPresentador) {
+        if (!socket?.connected) {
+          fallo = "La conexión se perdió; la pantalla dejará de compartirse al reconectar.";
+        } else {
+          const respuesta = await socket.timeout(5000).emitWithAck("screen:stop", { roomId: id, reason });
+          if (!respuesta.ok) fallo = respuesta.message;
+        }
+      }
+    } catch {
+      fallo = "No pudimos confirmar el fin de la presentación. La captura local se detuvo de todas formas.";
+    }
+
+    restaurarCamaraTrasPresentacion();
+    try {
+      await restaurarPistaVideo();
+    } catch {
+      fallo = "La presentación terminó, pero no se pudo restaurar el video. Reactiva la cámara para volver a transmitir.";
+    }
+
+    pistaPantallaTerminadaRef.current?.();
+    pistaPantallaTerminadaRef.current = null;
+    stream?.getTracks().forEach((track) => track.stop());
+    actualizarCapturaPantalla(null);
+    setConfirmarDetenerPantalla(false);
+    if (esPresentador && !fallo) actualizarPresentadorPantalla(null);
+    if (fallo) {
+      setErrorPantalla(fallo);
+      anunciar(fallo);
+    } else {
+      const mensaje = reason === "lost"
+        ? "Se perdió la transmisión de pantalla."
+        : "Presentación finalizada. Cámara restaurada si estaba encendida.";
+      setAvisoPantalla(mensaje);
+      anunciar(mensaje);
+    }
+    detenerPantallaEnCursoRef.current = false;
+    setPantallaCargando(false);
+    setEstadoOperacionPantalla(null);
+  }
+
+  useEffect(() => {
+    detenerPantallaRef.current = detenerPantalla;
+  });
+
+  async function iniciarPantalla() {
+    const soportado = window.isSecureContext && typeof navigator.mediaDevices?.getDisplayMedia === "function";
+    if (!soportado || preview || !admitido || connection !== "conectado" || presentadorPantallaRef.current) return;
+    const socket = socketRef.current;
+    if (!socket?.connected || detenerPantallaEnCursoRef.current || pantallaCargando) return;
+
+    const solicitud = ++solicitudPantallaRef.current.version;
+    setPantallaCargando(true);
+    setEstadoOperacionPantalla("iniciando");
+    setErrorPantalla("");
+    setAvisoPantalla("");
+    let stream: MediaStream | null = null;
+    let solicitudServidor = false;
+    let inicioConfirmado = false;
+    let pistaTerminadaAntesDelAck = false;
+    let pistaPantalla: MediaStreamTrack | null = null;
+    let fallo: string;
+
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      if (solicitud !== solicitudPantallaRef.current.version || leavingRoomRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      pistaPantalla = stream.getVideoTracks()[0] ?? null;
+      if (!pistaPantalla || pistaPantalla.readyState !== "live") {
+        throw new Error("No se encontró una pista de video activa para compartir.");
+      }
+      pausarCamaraParaPresentacion();
+      actualizarCapturaPantalla(stream);
+      const alTerminar = () => {
+        if (!inicioConfirmado) {
+          pistaTerminadaAntesDelAck = true;
+          return;
+        }
+        void detenerPantallaRef.current?.("stopped", true);
+      };
+      pistaPantalla.addEventListener("ended", alTerminar, { once: true });
+      pistaPantallaTerminadaRef.current = () => pistaPantalla?.removeEventListener("ended", alTerminar);
+
+      await reemplazarPistaVideo(pistaPantalla);
+      if (pistaPantalla.readyState !== "live") {
+        throw new Error("La pantalla dejó de estar disponible antes de iniciar la transmisión.");
+      }
+      solicitudServidor = true;
+      const respuesta = await socket.timeout(5000).emitWithAck("screen:start", { roomId: id });
+      if (!respuesta.ok) throw new Error(respuesta.message);
+      inicioConfirmado = true;
+      if (pistaTerminadaAntesDelAck || pistaPantalla.readyState !== "live") {
+        await detenerPantallaRef.current?.("stopped", true);
+      }
+    } catch (error) {
+      if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "AbortError")) {
+        fallo = "El navegador canceló o bloqueó la captura de pantalla. Tu audio y cámara siguen intactos.";
+      } else {
+        fallo = error instanceof Error ? error.message : "No se pudo iniciar la presentación.";
+      }
+      if (stream) {
+        if (solicitudServidor && socket.connected) {
+          try {
+            await socket.timeout(5000).emitWithAck("screen:stop", { roomId: id, reason: "lost" });
+          } catch {
+            fallo = "No se pudo confirmar la presentación ni liberar el estado del servidor. Vuelve a ingresar a la sala.";
+          }
+        }
+        try {
+          restaurarCamaraTrasPresentacion();
+          await restaurarPistaVideo();
+        } catch {
+          fallo = "No se pudo restaurar la cámara después del error de presentación.";
+        }
+        pistaPantallaTerminadaRef.current?.();
+        pistaPantallaTerminadaRef.current = null;
+        stream.getTracks().forEach((track) => track.stop());
+        actualizarCapturaPantalla(null);
+        const socketActual = socketRef.current;
+        if (socketActual?.id && obtenerPresentadorPantallaActual()?.socketId === socketActual.id) {
+          actualizarPresentadorPantalla(null);
+        }
+      }
+      setErrorPantalla(fallo);
+      anunciar(fallo);
+    } finally {
+      setPantallaCargando(false);
+      setEstadoOperacionPantalla(null);
+    }
+  }
+
+  function volverAIntentarCompatibilidad() {
+    const compatible = window.isSecureContext &&
+      typeof navigator.mediaDevices?.getDisplayMedia === "function";
+    if (!compatible) {
+      const mensaje = !window.isSecureContext
+        ? "La conexión aún no es segura. Abre la sala con HTTPS o en localhost y vuelve a intentarlo."
+        : "Aún no se detecta la captura de pantalla. Actualiza el navegador o abre la sala en uno compatible.";
+      setDetalleCompatibilidad(mensaje);
+      anunciar(mensaje);
+      return;
+    }
+    setDetalleCompatibilidad("");
+    setErrorPantalla("");
+    void iniciarPantalla();
+  }
+
+  useEffect(() => {
+    const controlSolicitud = solicitudPantallaRef.current;
+    return () => {
+      controlSolicitud.version++;
+      pistaPantallaTerminadaRef.current?.();
+      capturaPantallaRef.current?.getTracks().forEach((track) => track.stop());
+      capturaPantallaRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (salio) reingresoRef.current?.focus();
@@ -423,6 +661,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   useEffect(() => {
     if (!id || preview || !user || salio) return;
     leavingRoomRef.current = false;
+    const controlSolicitudPantalla = solicitudPantallaRef.current;
     let active = true;
     let liberarWebRTC: (() => void) | undefined;
     let reintento: number | undefined;
@@ -633,13 +872,17 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       };
 
       socket.on("connect", () => {
+        setSocketIdLocal(socket.id ?? "");
         cancelarTiempoConexion();
         solicitarIngreso();
       });
 
       socket.on("disconnect", () => {
+        controlSolicitudPantalla.version++;
+        setSocketIdLocal("");
         admisionActual = false;
         setAvisoPresencia(null);
+        if (capturaPantallaRef.current) void detenerPantallaRef.current?.("lost", false);
         if (leavingRoomRef.current) return;
         cancelarTiempoIngreso();
         participantJoinPendingRef.current = false;
@@ -677,6 +920,44 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         algunaAdmision = true;
       });
 
+      socket.on("screen:state", (payload) => {
+        if (payload.roomId !== id) return;
+        const anterior = presentadorPantallaRef.current;
+        actualizarPresentadorPantalla(payload.presenter);
+        setErrorPantalla("");
+
+        if (payload.reason === "started" && payload.presenter) {
+          const mensaje = payload.presenter.socketId === socket.id
+            ? "Estás presentando."
+            : `${payload.presenter.displayName || "Un participante"} está presentando.`;
+          anunciar(mensaje);
+        } else if (payload.reason === "stopped") {
+          const mensaje = "Presentación finalizada. Cuadrícula restaurada.";
+          setAvisoPantalla(mensaje);
+          anunciar(mensaje);
+        } else if (payload.reason === "lost") {
+          const mensaje = "Se perdió la transmisión de pantalla.";
+          setAvisoPantalla(mensaje);
+          anunciar(mensaje);
+        } else if (payload.reason === "left" || payload.reason === "disconnected") {
+          const nombre = anterior?.displayName || "El presentador";
+          const mensaje = `${nombre} dejó de compartir la pantalla.`;
+          setAvisoPantalla(mensaje);
+          anunciar(mensaje);
+        }
+
+        if (
+          anterior?.socketId === socket.id &&
+          !payload.presenter &&
+          capturaPantallaRef.current
+        ) {
+          void detenerPantallaRef.current?.(
+            payload.reason === "lost" ? "lost" : "stopped",
+            false,
+          );
+        }
+      });
+
       socket.on("room:updated", (payload: { roomId: string; roomName: string }) => {
         if (payload.roomId !== id) return;
         setRoomName(payload.roomName);
@@ -709,6 +990,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
       socket.on("room:deleted", (payload: { roomId: string }) => {
         if (payload.roomId !== id) return;
+        solicitudPantallaRef.current.version++;
+        if (capturaPantallaRef.current) void detenerPantallaRef.current?.("lost", false);
         salirPorSalaEliminada();
       });
 
@@ -766,6 +1049,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     void connect();
     return () => {
       active = false;
+      controlSolicitudPantalla.version++;
+      if (capturaPantallaRef.current) void detenerPantallaRef.current?.("lost", false);
       window.clearTimeout(reintento);
       window.clearTimeout(tiempoToken);
       cancelarTiempoConexion();
@@ -946,8 +1231,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     }
   }
 
-  function leaveRoom() {
+  async function leaveRoom() {
     leavingRoomRef.current = true;
+    solicitudPantallaRef.current.version++;
+    await detenerPantallaRef.current?.("stopped", true);
     historialPendienteRef.current = null;
     liberarTodos();
     const socket = socketRef.current;
@@ -1034,6 +1321,66 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const admitido = preview || inicioSesion?.id === id;
   const totalTarjetas = pares.length + 1;
   const participantesActivos = Math.max(totalTarjetas, preview ? 1 : participants.length);
+  const presentacionLocal = Boolean(presentadorPantalla && presentadorPantalla.socketId === socketIdLocal);
+  const parPresentador = presentadorPantalla
+    ? pares.find((par) => par.socketId === presentadorPantalla.socketId)
+    : undefined;
+  const streamPresentado = presentacionLocal ? capturaPantalla : parPresentador?.stream ?? null;
+  const nombrePresentador = presentacionLocal
+    ? "Tú"
+    : presentadorPantalla?.displayName.trim() || "Un participante";
+  const etiquetaPantalla = presentacionLocal
+    ? capturaPantalla?.getVideoTracks()[0]?.label || "Pantalla compartida"
+    : "Pantalla compartida";
+  const pantallaDisponible = window.isSecureContext &&
+    typeof navigator.mediaDevices?.getDisplayMedia === "function";
+  const ayudaPantalla = !pantallaDisponible
+    ? !window.isSecureContext
+      ? "Compartir pantalla requiere una conexión segura (HTTPS) o abrir la sala en localhost."
+      : "Este navegador no permite compartir pantalla. Puedes seguir usando la cámara, el micrófono y el chat."
+    : preview
+      ? "La vista previa no comparte pantalla; abre una sala conectada para usar esta función."
+      : presentadorPantalla && !presentacionLocal
+        ? `${nombrePresentador} ya está presentando. Podrás compartir cuando termine.`
+        : connection !== "conectado"
+          ? "Conéctate a la sala para compartir pantalla."
+          : "";
+
+  const tarjetasParticipantes = (
+    <>
+      <TarjetaParticipante
+        nombre={nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`}
+        avatar={avatarLocal}
+        stream={videoLocal}
+        camara={camara.estado === "activo" && !camaraPausadaPorPantalla}
+        microfono={microfono.estado === "activo"}
+        anfitrion={owner}
+        estado={solicitandoMedios ? "Solicitando acceso…" : undefined}
+        camaraPausada={camaraPausadaPorPantalla}
+        local
+        className={presentadorPantalla ? "h-20 w-auto min-w-0 md:h-36 md:w-48 md:shrink-0" : ""}
+      />
+      {pares.map((par) => {
+        const otraConexion = par.uid === user?.uid;
+        const fallo = par.estado === "failed" || par.estado === "disconnected";
+        const compartiendo = presentadorPantalla?.socketId === par.socketId;
+        return (
+          <TarjetaParticipante
+            key={par.socketId}
+            nombre={otraConexion ? `${nombreLocal} (otra conexión)` : par.displayName}
+            avatar={(otraConexion ? avatarLocal : undefined) || par.avatar?.trim()}
+            stream={par.stream}
+            camara={par.cameraEnabled}
+            microfono={par.microphoneEnabled}
+            estado={fallo ? "Fallo de conexión" : par.estado === "connected" ? undefined : "Conectando…"}
+            reintentar={fallo ? () => reintentarPar(par.socketId) : undefined}
+            compartiendoPantalla={compartiendo}
+            className={presentadorPantalla ? "h-20 w-auto min-w-0 md:h-36 md:w-48 md:shrink-0" : ""}
+          />
+        );
+      })}
+    </>
+  );
 
   useEffect(() => {
     const viewport = gridViewportRef.current;
@@ -1175,6 +1522,23 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 {connection === "error" && <Button onClick={retryParticipants} className="!bg-red-700 !px-2 !py-1">Reintentar</Button>}
               </div>
             )}
+            {!pantallaDisponible && !preview && (
+              <div id="ayuda-compartir-pantalla" role="status" className="flex shrink-0 items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-950/40 p-3 text-amber-100">
+                <IconoSalaUX nombre="screen_share" className="mt-0.5 shrink-0 text-amber-300" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">Compartir pantalla no está disponible en este navegador</p>
+                  <p className="mt-0.5 text-xs text-amber-200">
+                    {!window.isSecureContext
+                      ? "La sala debe abrirse con HTTPS o en localhost para permitir la captura de pantalla."
+                      : "Tu navegador no permite capturar la pantalla. Prueba con Chrome, Edge o Firefox actualizado."}
+                  </p>
+                  {detalleCompatibilidad && <p className="mt-1 text-xs text-amber-100">{detalleCompatibilidad}</p>}
+                </div>
+                <Button variant="secondary" onClick={volverAIntentarCompatibilidad} className="min-h-10 shrink-0 !px-2 !py-1 !text-xs">
+                  Volver a intentar
+                </Button>
+              </div>
+            )}
             {admitido && (sinMedios || solicitandoMedios) && (
               <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-lg border border-blue-500/40 bg-[var(--sala-panel)] p-3">
                 <span className="hidden size-9 shrink-0 place-items-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300 md:grid"><IconoSalaUX nombre="videocam" /></span>
@@ -1188,6 +1552,29 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               </div>
             )}
             {errorMultimedia && <StatusMessage type="error">{errorMultimedia}</StatusMessage>}
+            {errorPantalla && presentadorPantalla && <StatusMessage type="error">{errorPantalla}</StatusMessage>}
+            {avisoPantalla && (
+              <div role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-blue-500/35 bg-blue-950/30 px-3 py-2 text-sm text-blue-100">
+                <IconoSalaUX nombre="info" className="shrink-0 text-blue-300" />
+                <span className="min-w-0 flex-1">{avisoPantalla}</span>
+                <button
+                  type="button"
+                  aria-label="Cerrar aviso de presentación"
+                  onClick={() => setAvisoPantalla("")}
+                  className="grid size-9 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                >
+                  <IconoSalaUX nombre="close" />
+                </button>
+              </div>
+            )}
+            {pantallaCargando && !presentadorPantalla && (
+              <div role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-blue-500/35 bg-[var(--sala-panel)] px-3 py-2 text-sm text-slate-200">
+                <Spinner />
+                <span>{estadoOperacionPantalla === "deteniendo"
+                  ? "Deteniendo la presentación y restaurando la cámara…"
+                  : "Preparando la pantalla compartida. Elige una ventana, pestaña o pantalla en el selector del navegador."}</span>
+              </div>
+            )}
 
             {!admitido ? (
               <section aria-label="Estado de la sala" className="grid min-h-48 flex-1 place-items-center rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-5 text-center">
@@ -1204,47 +1591,102 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                   <p className="text-sm text-slate-300">Esperando la confirmación de ingreso a la sala.</p>
                 </div>}
               </section>
-            ) : (
-              <section aria-label="Audio y video de participantes" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4">
-                <h2 className="shrink-0 text-sm font-medium text-slate-200">
-                  <span className="md:hidden">{totalTarjetas} {totalTarjetas === 1 ? "participante" : "participantes"}</span>
-                  <span className="hidden md:inline">Participantes en sesión</span>
-                  <span className="ml-2 hidden rounded border border-[var(--sala-borde)] bg-[var(--sala-control)] px-1.5 py-0.5 font-mono text-[10px] text-blue-200 md:inline">{totalTarjetas} en pantalla</span>
-                </h2>
-                <div className="flex min-h-0 flex-1 flex-col">
-                  <div ref={gridViewportRef} className="sala-video-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                    <div
-                      ref={gridRef}
-                      className="sala-cuadricula grid w-full gap-2.5 md:gap-3"
-                      style={{
-                        "--columnas-cuadricula": distribucionCuadricula.columnas,
-                        "--ancho-tarjeta": `${distribucionCuadricula.ancho}px`,
-                        "--alto-tarjeta": `${distribucionCuadricula.alto}px`,
-                        "--alineacion-cuadricula": distribucionCuadricula.cabe ? "center" : "start",
-                      } as CSSProperties}
-                    >
-                      <TarjetaParticipante nombre={nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`} avatar={avatarLocal}
-                        stream={videoLocal} camara={camara.estado === "activo"} microfono={microfono.estado === "activo"}
-                        anfitrion={owner} estado={solicitandoMedios ? "Solicitando acceso…" : undefined} local />
-                      {pares.map((par) => {
-                        const otraConexion = par.uid === user?.uid;
-                        const fallo = par.estado === "failed" || par.estado === "disconnected";
-                        return <TarjetaParticipante key={par.socketId}
-                          nombre={otraConexion ? `${nombreLocal} (otra conexión)` : par.displayName} avatar={(otraConexion ? avatarLocal : undefined) || par.avatar?.trim()}
-                          stream={par.stream} camara={par.cameraEnabled} microfono={par.microphoneEnabled}
-                          estado={fallo ? "Fallo de conexión" : par.estado === "connected" ? undefined : "Conectando…"}
-                          reintentar={fallo ? () => reintentarPar(par.socketId) : undefined} />;
-                      })}
-                    </div>
+            ) : errorPantalla && !presentadorPantalla ? (
+              <section aria-label="Error al compartir pantalla" className="grid min-h-0 min-w-0 flex-1 place-items-center overflow-hidden rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-5 text-center md:border">
+                <div role="alert" className="flex max-w-md flex-col items-center gap-3">
+                  <span className="grid size-12 place-items-center rounded-xl border border-red-500/30 bg-red-950/50 text-red-300">
+                    <IconoSalaUX nombre="screen_share" className="text-2xl" />
+                  </span>
+                  <h2 className="text-base font-bold text-white">
+                    <span className="md:hidden">No pudimos iniciar la presentación</span>
+                    <span className="hidden md:inline">No pudimos iniciar la pantalla compartida</span>
+                  </h2>
+                  <p className="text-sm text-slate-300">{errorPantalla}</p>
+                  <div className="flex w-full flex-col-reverse justify-center gap-2 sm:flex-row">
+                    <Button variant="secondary" onClick={() => setErrorPantalla("")} className="min-h-11">
+                      <span className="md:hidden">Volver a la sala</span>
+                      <span className="hidden md:inline">Volver a la cuadrícula</span>
+                    </Button>
+                    <Button onClick={() => void iniciarPantalla()} disabled={pantallaCargando || !pantallaDisponible || connection !== "conectado"} className="min-h-11">
+                      {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="refresh" />}
+                      {pantallaCargando ? "Reintentando…" : "Reintentar"}
+                    </Button>
                   </div>
-                  {totalTarjetas === 1 && participants.length <= 1 && connection === "conectado" && (
-                    <div className="mt-2 flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1.5 text-center">
-                      <p className="text-xs font-semibold text-white">Eres el único participante por ahora</p>
-                      <p className="text-xs text-slate-300">Comparte el ID <strong className="font-mono text-white">{displayedRoomId}</strong> para que tus compañeros se unan.</p>
-                      <Button onClick={() => void copyRoomId()} className="min-h-9 !px-2 !py-1 !text-xs"><IconoSalaUX nombre="content_copy" /> Copiar ID de la sala</Button>
-                    </div>
-                  )}
                 </div>
+              </section>
+            ) : (
+              <section aria-label={presentadorPantalla ? "Pantalla compartida y participantes" : "Audio y video de participantes"} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4">
+                {presentadorPantalla ? (
+                  <>
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-control)] p-2 sm:px-3">
+                        <span className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold ${
+                          presentacionLocal
+                            ? "bg-emerald-950/70 text-emerald-300"
+                            : "bg-blue-950/70 text-blue-200"
+                        }`}>
+                          <span className={`size-2 rounded-full ${presentacionLocal ? "bg-emerald-400" : "bg-blue-400"}`} />
+                          {presentacionLocal ? "Estás presentando" : `${nombrePresentador} está presentando`}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate rounded bg-[#051424] px-2 py-1 text-xs text-slate-300" title={etiquetaPantalla}>
+                          {etiquetaPantalla}
+                        </span>
+                        {presentacionLocal && (
+                          <Button
+                            onClick={() => setConfirmarDetenerPantalla(true)}
+                            disabled={pantallaCargando}
+                            aria-label="Dejar de compartir pantalla"
+                            className="min-h-10 !bg-red-700 !px-3 !py-1.5 text-xs hover:!bg-red-800"
+                          >
+                            {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" />}
+                            {pantallaCargando ? "Finalizando…" : "Dejar de compartir"}
+                          </Button>
+                        )}
+                      </div>
+                      <VideoCompartido stream={streamPresentado} nombre={nombrePresentador} />
+                    </div>
+                    <div className="flex shrink-0 flex-col gap-2">
+                      {!presentacionLocal && <p role="status" className="text-xs text-blue-200 md:hidden">
+                        {nombrePresentador} está presentando. Podrás compartir cuando termine.
+                      </p>}
+                      <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-300">Participantes</h2>
+                      <div role="group" aria-label="Participantes de la sala" className="sala-presentacion-participantes sala-video-scroll grid max-h-48 grid-cols-2 gap-2 overflow-y-auto md:flex md:h-36 md:max-h-none md:overflow-x-auto md:overflow-y-hidden md:pb-1">
+                        {tarjetasParticipantes}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="shrink-0 text-sm font-medium text-slate-200">
+                      <span className="md:hidden">{totalTarjetas} {totalTarjetas === 1 ? "participante" : "participantes"}</span>
+                      <span className="hidden md:inline">Participantes en sesión</span>
+                      <span className="ml-2 hidden rounded border border-[var(--sala-borde)] bg-[var(--sala-control)] px-1.5 py-0.5 font-mono text-[10px] text-blue-200 md:inline">{totalTarjetas} en pantalla</span>
+                    </h2>
+                    <div className="flex min-h-0 flex-1 flex-col">
+                      <div ref={gridViewportRef} className="sala-video-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                        <div
+                          ref={gridRef}
+                          className="sala-cuadricula grid w-full gap-2.5 md:gap-3"
+                          style={{
+                            "--columnas-cuadricula": distribucionCuadricula.columnas,
+                            "--ancho-tarjeta": `${distribucionCuadricula.ancho}px`,
+                            "--alto-tarjeta": `${distribucionCuadricula.alto}px`,
+                            "--alineacion-cuadricula": distribucionCuadricula.cabe ? "center" : "start",
+                          } as CSSProperties}
+                        >
+                          {tarjetasParticipantes}
+                        </div>
+                      </div>
+                      {totalTarjetas === 1 && participants.length <= 1 && connection === "conectado" && (
+                        <div className="mt-2 flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1.5 text-center">
+                          <p className="text-xs font-semibold text-white">Eres el único participante por ahora</p>
+                          <p className="text-xs text-slate-300">Comparte el ID <strong className="font-mono text-white">{displayedRoomId}</strong> para que tus compañeros se unan.</p>
+                          <Button onClick={() => void copyRoomId()} className="min-h-9 !px-2 !py-1 !text-xs"><IconoSalaUX nombre="content_copy" /> Copiar ID de la sala</Button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
               </section>
             )}
           </div>
@@ -1252,11 +1694,26 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           <nav aria-label="Controles de la sala" className="sala-barra relative z-50 grid shrink-0 grid-cols-5 gap-1 border-t border-[var(--sala-borde)] bg-[var(--sala-panel)] p-1.5 md:z-auto md:mx-5 md:mb-5 md:flex md:flex-wrap md:justify-center md:gap-2 md:rounded-lg md:border md:p-3">
             {DISPOSITIVOS.map((dispositivo) => (
               <BotonMedioLocal key={dispositivo} dispositivo={dispositivo} estado={medios[dispositivo].estado}
+                pausado={dispositivo === "camara" && camaraPausadaPorPantalla}
                 onClick={() => medios[dispositivo].estado === "activo" ? void alternar(dispositivo) : solicitarMedios([dispositivo])} />
             ))}
-            <Button variant="secondary" disabled title="Próximamente" aria-label="Compartir pantalla"
-              className="min-h-12 min-w-0 !gap-1 !bg-[var(--sala-control)] !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs">
-              <IconoSalaUX nombre="screen_share" className="text-blue-300" /><span className="md:hidden">Pantalla</span><span className="hidden md:inline">Compartir pantalla</span>
+            <Button
+              variant="secondary"
+              disabled={!presentacionLocal && (!pantallaDisponible || preview || !admitido || connection !== "conectado" || Boolean(presentadorPantalla)) || pantallaCargando}
+              title={presentacionLocal ? "Dejar de compartir pantalla" : ayudaPantalla || "Compartir pantalla"}
+              aria-label={pantallaCargando
+                ? presentacionLocal ? "Deteniendo presentación de pantalla" : "Iniciando presentación de pantalla"
+                : presentacionLocal ? "Dejar de compartir pantalla"
+                  : !pantallaDisponible || preview ? "Compartir pantalla no disponible"
+                    : presentadorPantalla ? `${nombrePresentador} está presentando` : "Compartir pantalla"}
+              aria-describedby={ayudaPantalla ? "ayuda-compartir-pantalla" : undefined}
+              aria-pressed={presentacionLocal}
+              aria-busy={pantallaCargando}
+              onClick={() => presentacionLocal ? setConfirmarDetenerPantalla(true) : void iniciarPantalla()}
+              className={`min-h-12 min-w-0 !gap-1 !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs ${presentacionLocal ? "!bg-red-700 hover:!bg-red-800" : "!bg-[var(--sala-control)]"}`}>
+              {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" className={presentacionLocal ? "text-white" : "text-blue-300"} />}
+              <span className="md:hidden">{pantallaCargando ? presentacionLocal ? "Deteniendo…" : "Preparando…" : presentacionLocal ? "Detener" : !pantallaDisponible || preview ? "No disponible" : "Pantalla"}</span>
+              <span className="hidden md:inline">{pantallaCargando ? presentacionLocal ? "Finalizando…" : "Iniciando…" : !pantallaDisponible || preview ? "Pantalla no disponible" : presentadorPantalla && !presentacionLocal ? "Pantalla ocupada" : presentacionLocal ? "Dejar de compartir" : "Compartir pantalla"}</span>
             </Button>
             <Button variant={panel === "chat" ? "primary" : "secondary"} aria-label="Chat" aria-controls={panel ? "panel-sala" : undefined} aria-expanded={panel === "chat"}
               onClick={(event) => alternarPanel("chat", event.currentTarget)}
@@ -1270,6 +1727,11 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <IconoSalaUX nombre="group" className="text-blue-300" /><span className="md:hidden">{participants.length} pers.</span><span className="hidden md:inline">Participantes ({participants.length})</span>
             </Button>
           </nav>
+          {ayudaPantalla && (pantallaDisponible || preview) && (
+            <p id="ayuda-compartir-pantalla" role="note" className={`shrink-0 px-3 pb-2 text-center text-xs text-amber-200 md:px-5 ${presentadorPantalla && !presentacionLocal ? "hidden md:block" : ""}`}>
+              {ayudaPantalla}
+            </p>
+          )}
         </div>
         {panel && (
         <aside id="panel-sala" ref={panelRef} aria-label="Panel de chat y participantes"
@@ -1616,6 +2078,32 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           </Modal>
         </>
       )}
+
+      <Modal
+        open={confirmarDetenerPantalla}
+        onClose={() => !pantallaCargando && setConfirmarDetenerPantalla(false)}
+        dismissible={!pantallaCargando}
+        tone="danger"
+        title="¿Dejar de compartir pantalla?"
+        description="Tu pantalla dejará de mostrarse a los demás participantes. Si tu cámara estaba encendida, volverá a transmitirse."
+        showClose
+        titleIcon={<span className="grid size-10 shrink-0 place-items-center rounded-lg border border-red-500/35 bg-red-500/10 text-red-300"><IconoSalaUX nombre="screen_share" /></span>}
+      >
+        {errorPantalla && <StatusMessage type="error">{errorPantalla}</StatusMessage>}
+        <div className="flex flex-col-reverse gap-2.5 border-t border-[#1c2b3c] pt-4 sm:flex-row sm:justify-end">
+          <Button variant="secondary" onClick={() => setConfirmarDetenerPantalla(false)} disabled={pantallaCargando}>
+            Cancelar
+          </Button>
+          <Button
+            onClick={() => void detenerPantalla("stopped", true)}
+            disabled={pantallaCargando || (!capturaPantalla && !presentacionLocal)}
+            className="!bg-red-700 hover:!bg-red-800"
+          >
+            {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" />}
+            {pantallaCargando ? "Finalizando…" : "Detener presentación"}
+          </Button>
+        </div>
+      </Modal>
 
       <Modal
         open={leaveOpen}
