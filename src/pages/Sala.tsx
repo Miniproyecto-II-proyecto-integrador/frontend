@@ -156,39 +156,47 @@ function RelojSala({ desde }: { desde: number | null }) {
   return <b className="font-mono text-white">{desde === null ? "—:—" : `${String(Math.floor(segundos / 60)).padStart(2, "0")}:${String(segundos % 60).padStart(2, "0")}`}</b>;
 }
 
-function BotonMedioLocal({ dispositivo, estado, onClick, pausado = false }: {
+function BotonMedioLocal({ dispositivo, estado, onClick, pausado = false, bloqueadaPorPantalla = false }: {
   dispositivo: Dispositivo;
   estado: EstadoMedio["estado"];
   onClick: () => void;
   pausado?: boolean;
+  bloqueadaPorPantalla?: boolean;
 }) {
-  const activo = estado === "activo" && !pausado;
+  const camaraPausada = dispositivo === "camara" && pausado;
+  const camaraBloqueada = dispositivo === "camara" && (bloqueadaPorPantalla || pausado);
+  const activo = estado === "activo" && !camaraPausada;
   const solicitando = estado === "solicitando";
   const nombre = dispositivo === "camara" ? "Cámara" : "Micrófono";
   const esCamara = dispositivo === "camara";
   const icono = esCamara ? (activo ? "videocam" : "videocam_off") : (activo ? "mic" : "mic_off");
-  const etiquetaPausada = esCamara && pausado;
+  const etiquetaBloqueada = esCamara && camaraBloqueada;
+  const etiqueta = camaraPausada
+    ? "Cámara pausada mientras compartes pantalla"
+    : etiquetaBloqueada
+      ? "Cámara no disponible mientras compartes pantalla"
+      : solicitando
+        ? `Solicitando acceso a ${nombre.toLocaleLowerCase("es-CO")}`
+        : `${activo ? "Apagar" : "Activar"} ${nombre.toLocaleLowerCase("es-CO")}`;
 
   return (
     <Button
       variant="secondary"
-      aria-label={etiquetaPausada
-        ? "Cámara pausada mientras compartes pantalla"
-        : solicitando ? `Solicitando acceso a ${nombre.toLocaleLowerCase("es-CO")}` : `${activo ? "Apagar" : "Activar"} ${nombre.toLocaleLowerCase("es-CO")}`}
-      title={etiquetaPausada ? "Cámara pausada mientras compartes pantalla" : `${nombre} ${activo ? "encendido" : "apagado"}`}
+      aria-label={etiqueta}
+      title={etiquetaBloqueada ? etiqueta : `${nombre} ${activo ? "encendido" : "apagado"}`}
       aria-pressed={activo}
       aria-busy={solicitando}
-      disabled={solicitando || etiquetaPausada}
+      disabled={solicitando || etiquetaBloqueada}
       onClick={onClick}
       className="min-h-12 min-w-0 !gap-1 !bg-[var(--sala-control)] !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs"
     >
-      {solicitando ? <Spinner /> : <IconoSalaUX nombre={icono} className={etiquetaPausada ? "text-amber-300" : activo ? "text-emerald-400" : "text-red-300"} />}
+      {solicitando ? <Spinner /> : <IconoSalaUX nombre={icono} className={etiquetaBloqueada ? "text-amber-300" : activo ? "text-emerald-400" : "text-red-300"} />}
       <span className="md:hidden" aria-hidden="true">
-        {etiquetaPausada ? "Pausada" : esCamara
+        {camaraPausada ? "Pausada" : etiquetaBloqueada ? "No disponible" : esCamara
           ? `Cám. ${activo ? "encendida" : "apagada"}`
           : `Mic. ${activo ? "encendido" : "apagado"}`}
       </span>
-      <span className="hidden md:inline">{etiquetaPausada ? "Cámara pausada" : solicitando ? "Solicitando…" : `${nombre} ${activo ? (esCamara ? "encendida" : "encendido") : (esCamara ? "apagada" : "apagado")}`}</span>
+      <span className="hidden md:inline">{camaraPausada ? "Cámara pausada" : etiquetaBloqueada ? "Cámara no disponible" : solicitando ? "Solicitando…" : `${nombre} ${activo ? (esCamara ? "encendida" : "encendido") : (esCamara ? "apagada" : "apagado")}`}</span>
     </Button>
   );
 }
@@ -265,6 +273,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const chatInputRef = useRef<HTMLInputElement>(null);
   const nearBottomRef = useRef(true);
   const participantJoinPendingRef = useRef(false);
+  const errorMultimediaTimeoutRef = useRef<number | null>(null);
 
   const [roomName, setRoomName] = useState(preview ? "Taller de Álgebra Lineal" : "Sala de estudio");
   const [hostRoom, setHostRoom] = useState<{ id: string; uid: string } | null>(null);
@@ -280,6 +289,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [errorPantalla, setErrorPantalla] = useState("");
   const [avisoPantalla, setAvisoPantalla] = useState("");
   const [detalleCompatibilidad, setDetalleCompatibilidad] = useState("");
+  const [avisoCompatibilidadVisible, setAvisoCompatibilidadVisible] = useState(true);
   const [confirmarDetenerPantalla, setConfirmarDetenerPantalla] = useState(false);
   const [distribucionCuadricula, setDistribucionCuadricula] = useState<DistribucionCuadricula>({
     columnas: 1,
@@ -341,6 +351,29 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
   function anunciar(mensaje: string) {
     if (anunciadorRef.current) anunciadorRef.current.textContent = mensaje;
+  }
+
+  function limpiarErrorMultimediaTimeout() {
+    if (errorMultimediaTimeoutRef.current !== null) {
+      window.clearTimeout(errorMultimediaTimeoutRef.current);
+      errorMultimediaTimeoutRef.current = null;
+    }
+  }
+
+  function cerrarErrorMultimedia() {
+    limpiarErrorMultimediaTimeout();
+    setErrorMultimedia("");
+  }
+
+  function mostrarErrorMultimedia(mensaje: string, autocerrar = false) {
+    limpiarErrorMultimediaTimeout();
+    setErrorMultimedia(mensaje);
+    if (autocerrar) {
+      errorMultimediaTimeoutRef.current = window.setTimeout(() => {
+        errorMultimediaTimeoutRef.current = null;
+        setErrorMultimedia((actual) => actual === mensaje ? "" : actual);
+      }, 4000);
+    }
   }
 
   function pausarCamaraParaPresentacion() {
@@ -967,7 +1000,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       socket.on("room:error", (payload) => {
         if (payload.roomId && payload.roomId !== id) return;
         if (ERRORES_MULTIMEDIA.has(payload.code)) {
-          setErrorMultimedia(payload.message);
+          mostrarErrorMultimedia(payload.message, payload.code === "INVALID_SIGNAL_TARGET");
           return;
         }
         if (payload.code === "ROOM_NOT_FOUND") {
@@ -1053,6 +1086,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       if (capturaPantallaRef.current) void detenerPantallaRef.current?.("lost", false);
       window.clearTimeout(reintento);
       window.clearTimeout(tiempoToken);
+      limpiarErrorMultimediaTimeout();
       cancelarTiempoConexion();
       cancelarTiempoIngreso();
       reintentarIngresoRef.current = null;
@@ -1323,6 +1357,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const participantesActivos = Math.max(totalTarjetas, preview ? 1 : participants.length);
   const hayPresentadorPantalla = Boolean(presentadorPantalla);
   const presentacionLocal = Boolean(presentadorPantalla && presentadorPantalla.socketId === socketIdLocal);
+  const bloquearCamaraPorPresentacion = presentacionLocal || camaraPausadaPorPantalla || Boolean(capturaPantalla);
   const parPresentador = presentadorPantalla
     ? pares.find((par) => par.socketId === presentadorPantalla.socketId)
     : undefined;
@@ -1548,7 +1583,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 {connection === "error" && <Button onClick={retryParticipants} className="!bg-red-700 !px-2 !py-1">Reintentar</Button>}
               </div>
             )}
-            {!pantallaDisponible && !preview && (
+            {!pantallaDisponible && !preview && avisoCompatibilidadVisible && (
               <div id="ayuda-compartir-pantalla" role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-950/40 p-2 text-amber-100 md:items-start md:gap-3 md:p-3">
                 <IconoSalaUX nombre="screen_share" className="shrink-0 text-amber-300" />
                 <div className="min-w-0 flex-1">
@@ -1567,6 +1602,14 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                   <span className="md:hidden">Reintentar</span>
                   <span className="hidden md:inline">Volver a intentar</span>
                 </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => setAvisoCompatibilidadVisible(false)}
+                  aria-label="Cerrar aviso de compatibilidad para compartir pantalla"
+                  className="!size-10 shrink-0 !p-0"
+                >
+                  <IconoSalaUX nombre="close" />
+                </Button>
               </div>
             )}
             {admitido && (sinMedios || solicitandoMedios) && (
@@ -1581,7 +1624,20 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 </Button>}
               </div>
             )}
-            {errorMultimedia && <StatusMessage type="error">{errorMultimedia}</StatusMessage>}
+            {errorMultimedia && (
+              <div role="alert" aria-atomic="true" className="flex shrink-0 items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">
+                <span aria-hidden="true" className="font-bold">!</span>
+                <p className="min-w-0 flex-1">{errorMultimedia}</p>
+                <button
+                  type="button"
+                  aria-label="Cerrar aviso de conexión multimedia"
+                  onClick={cerrarErrorMultimedia}
+                  className="grid size-9 shrink-0 place-items-center rounded-md text-red-200 hover:bg-red-500/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                >
+                  <IconoSalaUX nombre="close" />
+                </button>
+              </div>
+            )}
             {errorPantalla && presentadorPantalla && <StatusMessage type="error">{errorPantalla}</StatusMessage>}
             {pantallaCargando && !presentadorPantalla && (
               <div role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-blue-500/35 bg-[var(--sala-panel)] px-3 py-2 text-sm text-slate-200">
@@ -1713,6 +1769,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             {DISPOSITIVOS.map((dispositivo) => (
               <BotonMedioLocal key={dispositivo} dispositivo={dispositivo} estado={medios[dispositivo].estado}
                 pausado={dispositivo === "camara" && camaraPausadaPorPantalla}
+                bloqueadaPorPantalla={dispositivo === "camara" && bloquearCamaraPorPresentacion}
                 onClick={() => medios[dispositivo].estado === "activo" ? void alternar(dispositivo) : solicitarMedios([dispositivo])} />
             ))}
             <Button
@@ -1724,7 +1781,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 : presentacionLocal ? "Dejar de compartir pantalla"
                   : !pantallaDisponible || preview ? "Compartir pantalla no disponible"
                     : presentadorPantalla ? `${nombrePresentador} está presentando` : "Compartir pantalla"}
-              aria-describedby={ayudaPantalla ? "ayuda-compartir-pantalla" : undefined}
+              aria-describedby={ayudaPantalla && (pantallaDisponible || preview || avisoCompatibilidadVisible) ? "ayuda-compartir-pantalla" : undefined}
               aria-pressed={presentacionLocal}
               aria-busy={pantallaCargando}
               onClick={() => presentacionLocal ? setConfirmarDetenerPantalla(true) : void iniciarPantalla()}
