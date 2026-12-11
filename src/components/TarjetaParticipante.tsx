@@ -33,7 +33,9 @@ export default function TarjetaParticipante({
   className = "",
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [audioBloqueado, setAudioBloqueado] = useState<MediaStream | null>(null);
+  const pistaAudio = local ? undefined : stream?.getAudioTracks()[0];
   const nombreVisible = nombre.trim() || "Usuario";
   const visible = Boolean(!compartiendoPantalla && !camaraPausada && camara && stream?.getVideoTracks().length);
   const estadoCamara = camaraPausada
@@ -45,21 +47,43 @@ export default function TarjetaParticipante({
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !stream) return;
-    let vigente = true;
     video.srcObject = stream;
-    void video.play().catch((error: unknown) => {
-      if (vigente && !local && error instanceof DOMException && error.name === "NotAllowedError") setAudioBloqueado(stream);
-    });
     return () => {
-      vigente = false;
       video.srcObject = null;
     };
-  }, [stream, local]);
+  }, [stream]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !pistaAudio) return;
+    const fuente = new MediaStream([pistaAudio]);
+    let vigente = true;
+    // La reproducción remota solo depende de la pista de audio.
+    audio.srcObject = fuente;
+
+    function reproducirPista() {
+      if (!audio?.paused) return;
+      void audio.play().catch((error: unknown) => {
+        if (vigente && error instanceof DOMException && error.name === "NotAllowedError") {
+          setAudioBloqueado(stream);
+        }
+      });
+    }
+
+    pistaAudio.addEventListener("unmute", reproducirPista);
+    reproducirPista();
+    return () => {
+      vigente = false;
+      pistaAudio.removeEventListener("unmute", reproducirPista);
+      audio.srcObject = null;
+    };
+  }, [pistaAudio, stream]);
 
   async function reproducir() {
+    const audio = audioRef.current;
+    if (!audio?.srcObject) return;
     try {
-      await videoRef.current?.play();
-      setAudioBloqueado(null);
+      await audio.play();
     } catch {
       setAudioBloqueado(stream);
     }
@@ -68,12 +92,12 @@ export default function TarjetaParticipante({
   return (
     <article role="group" aria-label={`Video de ${nombreVisible}, ${estadoCamara}, ${estadoMicrofono}${compartiendoPantalla ? ", está presentando pantalla" : ""}`}
       className={`flex min-w-0 flex-col overflow-hidden rounded-xl border bg-[#112132] ${local ? "border-blue-500/45" : "border-[#26384b]"} ${className}`}>
+      {!local && <audio ref={audioRef} autoPlay onPlaying={() => setAudioBloqueado(null)} />}
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {stream && (
-          <video ref={videoRef} autoPlay playsInline muted={local}
-            aria-label={local ? "Vista previa de tu cámara" : `Audio y video de ${nombreVisible}`}
+          <video ref={videoRef} autoPlay playsInline muted
+            aria-label={local ? "Vista previa de tu cámara" : `Video de ${nombreVisible}`}
             className={`absolute inset-0 h-full w-full bg-[#051424] object-contain md:object-cover ${local ? "-scale-x-100" : ""} ${visible ? "" : "opacity-0"}`}
-            onPlaying={() => setAudioBloqueado(null)}
           />
         )}
         {!visible && <div className="flex flex-col items-center gap-2 px-1 text-center">
@@ -88,7 +112,7 @@ export default function TarjetaParticipante({
           <span>{estado}</span>
           {reintentar && <Button onClick={reintentar} className="!min-h-8 !px-2 !py-1 !text-xs" aria-label={`Reintentar conexión con ${nombreVisible}`}>Reintentar</Button>}
         </div>}
-        {!local && stream && audioBloqueado === stream && (
+        {pistaAudio && audioBloqueado === stream && (
           <Button className="absolute bottom-2 !py-1.5" onClick={() => void reproducir()} aria-label={`Reproducir audio de ${nombreVisible}`}>
             Reproducir audio
           </Button>
