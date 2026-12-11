@@ -13,14 +13,32 @@ type Props = {
   local?: boolean;
   anfitrion?: boolean;
   reintentar?: () => void;
+  compartiendoPantalla?: boolean;
+  camaraPausada?: boolean;
+  className?: string;
 };
 
-export default function TarjetaParticipante({ nombre, avatar, stream, camara, microfono, estado, local = false, anfitrion, reintentar }: Props) {
+export default function TarjetaParticipante({
+  nombre,
+  avatar,
+  stream,
+  camara,
+  microfono,
+  estado,
+  local = false,
+  anfitrion,
+  reintentar,
+  compartiendoPantalla = false,
+  camaraPausada = false,
+  className = "",
+}: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [audioBloqueado, setAudioBloqueado] = useState<MediaStream | null>(null);
   const nombreVisible = nombre.trim() || "Usuario";
-  const visible = Boolean(camara && stream?.getVideoTracks().length);
-  const estadoCamara = camara === null ? "cámara sin informar" : camara ? "cámara encendida" : "cámara apagada";
+  const visible = Boolean(!compartiendoPantalla && !camaraPausada && camara && stream?.getVideoTracks().length);
+  const estadoCamara = camaraPausada
+    ? "cámara pausada mientras presenta"
+    : camara === null ? "cámara sin informar" : camara ? "cámara encendida" : "cámara apagada";
   const estadoMicrofono = microfono === null ? "micrófono sin informar" : microfono ? "micrófono encendido" : "micrófono apagado";
   const iniciales = nombreVisible.split(/\s+/).filter((parte) => !parte.startsWith("(")).slice(0, 2).map((parte) => Array.from(parte)[0]).join("").toLocaleUpperCase("es-CO");
 
@@ -48,8 +66,8 @@ export default function TarjetaParticipante({ nombre, avatar, stream, camara, mi
   }
 
   return (
-    <article role="group" aria-label={`Video de ${nombreVisible}, ${estadoCamara}, ${estadoMicrofono}`}
-      className={`flex min-w-0 flex-col overflow-hidden rounded-xl border bg-[#112132] ${local ? "border-blue-500/45" : "border-[#26384b]"}`}>
+    <article role="group" aria-label={`Video de ${nombreVisible}, ${estadoCamara}, ${estadoMicrofono}${compartiendoPantalla ? ", está presentando pantalla" : ""}`}
+      className={`flex min-w-0 flex-col overflow-hidden rounded-xl border bg-[#112132] ${local ? "border-blue-500/45" : "border-[#26384b]"} ${className}`}>
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {stream && (
           <video ref={videoRef} autoPlay playsInline muted={local}
@@ -62,7 +80,9 @@ export default function TarjetaParticipante({ nombre, avatar, stream, camara, mi
           {avatar ? <Avatar value={avatar} className="size-10 border-2 border-white/10 sm:size-14" /> : (
             <span aria-hidden="true" className={`grid size-10 place-items-center rounded-full border-2 border-white/10 text-sm font-bold text-white sm:size-14 ${local ? "bg-blue-600" : "bg-violet-700"}`}>{iniciales}</span>
           )}
-          {!estado && <span className="rounded-full bg-[#051424] px-2 py-0.5 text-xs text-slate-300">Sin transmisión de video</span>}
+          {!estado && <span className="rounded-full bg-[#051424] px-2 py-0.5 text-xs text-slate-300">
+            {camaraPausada ? "Cámara pausada" : compartiendoPantalla ? "Presentando pantalla" : "Sin transmisión de video"}
+          </span>}
         </div>}
         {estado && <div role="status" className="absolute inset-x-1 bottom-1 flex flex-wrap items-center justify-center gap-x-2 rounded-md bg-[#051424]/95 p-1 text-center text-xs text-slate-200">
           <span>{estado}</span>

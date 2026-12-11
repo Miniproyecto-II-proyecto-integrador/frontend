@@ -40,7 +40,8 @@
   flex-shrink: 0;
 }
 
-.sala-video-layout > section[aria-label="Audio y video de participantes"] {
+.sala-video-layout > section[aria-label="Audio y video de participantes"],
+.sala-video-layout > section[aria-label="Pantalla compartida y participantes"] {
   flex-shrink: 1;
 }
 

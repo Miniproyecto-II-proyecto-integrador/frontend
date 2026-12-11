@@ -4,6 +4,23 @@ import type { MensajeSala } from "../auth/rooms";
 type Sala = { roomId: string };
 type UsuarioPresente = { uid: string; displayName: string; avatar?: string | null };
 type EstadoMedios<T = boolean | null> = { cameraEnabled: T; microphoneEnabled: T };
+export type RespuestaAck =
+  | { ok: true }
+  | { ok: false; code: string; message: string };
+
+export type PresentadorPantalla = {
+  socketId: string;
+  uid: string;
+  displayName: string;
+  avatar: string;
+  startedAt: string;
+};
+
+export type EstadoPantalla = {
+  roomId: string;
+  presenter: PresentadorPantalla | null;
+  reason: "sync" | "started" | "stopped" | "lost" | "left" | "disconnected";
+};
 
 export type ConexionRemota = UsuarioPresente & EstadoMedios & { socketId: string };
 export type Candidato = RTCIceCandidateInit & { candidate: string };
@@ -18,6 +35,7 @@ type EventosServidor = {
   "webrtc:peer-left": (payload: Sala & { socketId: string }) => void;
   "webrtc:signal": (payload: Sala & { fromId: string; signal: SenalWebRTC }) => void;
   "media:state": (payload: Sala & EstadoMedios & { socketId: string }) => void;
+  "screen:state": (payload: EstadoPantalla) => void;
   "room:joined": (payload: Sala & { roomName: string; onlineUsers: UsuarioPresente[] }) => void;
   "room:updated": (payload: Sala & { roomName: string }) => void;
   "room:left": (payload: Sala) => void;
@@ -32,7 +50,18 @@ type EventosCliente = {
   "room:leave": (payload: Sala) => void;
   "message:send": (payload: Sala & { content: string }) => void;
   "webrtc:signal": (payload: Sala & { targetId: string; signal: SenalWebRTC }) => void;
-  "media:state": (payload: Sala & EstadoMedios<boolean>) => void;
+  "media:state": (
+    payload: Sala & EstadoMedios<boolean>,
+    ack?: (respuesta: RespuestaAck) => void,
+  ) => void;
+  "screen:start": (
+    payload: Sala,
+    ack?: (respuesta: RespuestaAck) => void,
+  ) => void;
+  "screen:stop": (
+    payload: Sala & { reason?: "stopped" | "lost" },
+    ack?: (respuesta: RespuestaAck) => void,
+  ) => void;
 };
 
 export type SocketSala = Socket<EventosServidor, EventosCliente>;
