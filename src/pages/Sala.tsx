@@ -1699,7 +1699,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <section aria-label={presentadorPantalla ? "Pantalla compartida y participantes" : "Audio y video de participantes"} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4">
                 {presentadorPantalla ? (
                   <>
-                    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 md:grid-cols-[minmax(0,1fr)_clamp(11rem,22%,22rem)] md:grid-rows-1 md:gap-3">
+                    <div className={`grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 ${panel ? "md:grid-cols-[minmax(0,1fr)_clamp(11rem,22%,22rem)]" : "md:grid-cols-[minmax(0,1fr)_clamp(11rem,17%,22rem)]"} md:grid-rows-1 md:gap-3`}>
                       <div className="flex min-h-0 min-w-0 flex-col gap-2">
                         <VideoCompartido stream={streamPresentado} nombre={nombrePresentador} />
                       </div>
@@ -1707,7 +1707,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                         {!presentacionLocal && <p role="status" className="text-xs text-blue-200 md:hidden">
                           {nombrePresentador} está presentando. Podrás compartir cuando termine.
                         </p>}
-                        <div role="group" aria-label="Participantes de la sala" className="sala-presentacion-participantes sala-video-scroll grid max-h-48 grid-cols-2 gap-2 overflow-y-auto md:min-h-0 md:flex-1 md:max-h-none md:overflow-y-auto md:pb-1">
+                        <div role="group" aria-label="Participantes de la sala" className={`sala-presentacion-participantes sala-video-scroll grid max-h-48 grid-cols-1 gap-2 overflow-y-auto ${totalTarjetas <= 3 ? "content-center" : "content-start"} md:min-h-0 md:flex-1 md:max-h-none md:overflow-y-auto md:pb-1`}>
                           {tarjetasParticipantes}
                         </div>
                       </div>
@@ -1794,7 +1794,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             <div className="flex min-w-0 items-center gap-1">
               <Button variant="secondary" aria-pressed={panel === "chat"} onClick={() => setPanel("chat")}
                 className={panel === "chat" ? "!border-blue-500/50 !bg-[var(--sala-control)] !px-2 !text-xs" : "!border-transparent !bg-transparent !px-2 !text-xs"}>
-                Chat
+                Chat de la sala
               </Button>
               <Button variant="secondary" aria-pressed={panel === "participantes"} onClick={() => setPanel("participantes")}
                 className={panel === "participantes" ? "!border-blue-500/50 !bg-[var(--sala-control)] !px-2 !text-xs" : "!border-transparent !bg-transparent !px-2 !text-xs"}>

@@ -127,9 +127,8 @@ export default function TarjetaParticipante({
           <span role="img" aria-label={estadoCamara} title={estadoCamara} className={`rounded border px-1 ${camara ? "border-emerald-600/60 bg-emerald-950 text-emerald-300" : "border-[#26384b] text-slate-400"}`}>
             <IconoSalaUX nombre={camara ? "videocam" : "videocam_off"} />
           </span>
-          <span role="img" aria-label={estadoMicrofono} title={estadoMicrofono} className={`inline-flex items-center gap-1 rounded border px-1 ${microfono ? "border-emerald-600/60 bg-emerald-950 text-emerald-300" : microfono === false ? "border-red-500/40 bg-red-950/50 text-red-300" : "border-[#26384b] text-slate-400"}`}>
+          <span role="img" aria-label={estadoMicrofono} title={estadoMicrofono} className={`rounded border px-1 ${microfono ? "border-emerald-600/60 bg-emerald-950 text-emerald-300" : microfono === false ? "border-red-500/40 bg-red-950/50 text-red-300" : "border-[#26384b] text-slate-400"}`}>
             <IconoSalaUX nombre={microfono ? "mic" : "mic_off"} />
-            <span aria-hidden="true" className="hidden text-[10px] lg:inline">{microfono === null ? "Sin informar" : microfono ? "Voz" : "Silencio"}</span>
           </span>
         </div>
       </div>
