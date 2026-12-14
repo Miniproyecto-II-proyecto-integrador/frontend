@@ -1766,7 +1766,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 : presentacionLocal ? "Dejar de compartir pantalla"
                   : !pantallaDisponible || preview ? "Compartir pantalla no disponible"
                     : presentadorPantalla ? `${nombrePresentador} está presentando` : "Compartir pantalla"}
-              aria-describedby={ayudaPantalla && (pantallaDisponible || preview || avisoCompatibilidadVisible) ? "ayuda-compartir-pantalla" : undefined}
+              aria-describedby={ayudaPantalla && (pantallaDisponible || preview || avisoCompatibilidadVisible) && !(presentadorPantalla && !presentacionLocal) ? "ayuda-compartir-pantalla" : undefined}
               aria-pressed={presentacionLocal}
               aria-busy={pantallaCargando}
               onClick={() => presentacionLocal ? setConfirmarDetenerPantalla(true) : void iniciarPantalla()}
@@ -1787,15 +1787,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <IconoSalaUX nombre="group" className="text-blue-300" /><span className="md:hidden">{participants.length} pers.</span><span className="hidden md:inline">Participantes ({participants.length})</span>
             </Button>
           </nav>
-          {ayudaPantalla && (pantallaDisponible || preview) && (
-            <p id="ayuda-compartir-pantalla" role="note" className={`shrink-0 px-3 pb-2 text-center text-xs text-amber-200 md:px-5 ${presentadorPantalla && !presentacionLocal ? "hidden md:block" : ""}`}>
+          {ayudaPantalla && (pantallaDisponible || preview) && !(presentadorPantalla && !presentacionLocal) && (
+            <p id="ayuda-compartir-pantalla" role="note" className="shrink-0 px-3 pb-2 text-center text-xs text-amber-200 md:px-5">
               {ayudaPantalla}
             </p>
           )}
         </div>
         {panel && (
         <aside id="panel-sala" ref={panelRef} aria-label="Panel de chat y participantes"
-          className="sala-panel fixed inset-x-0 top-0 z-40 flex min-h-0 flex-col overflow-hidden border-l border-[var(--sala-borde)] bg-[var(--sala-panel)] md:static">
+          className="sala-panel fixed inset-x-0 top-0 z-40 flex min-h-0 flex-col overflow-hidden border-l border-[var(--sala-borde)] bg-[var(--sala-panel)] md:static md:mb-5">
           <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--sala-borde)] bg-[var(--sala-fondo)] px-3 py-1">
             <div className="flex min-w-0 items-center gap-1">
               <Button variant="secondary" aria-pressed={panel === "chat"} onClick={() => setPanel("chat")}
