@@ -321,6 +321,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
+  const [avisoActivarMediosVisible, setAvisoActivarMediosVisible] = useState(true);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [newMessages, setNewMessages] = useState(false);
@@ -1353,6 +1354,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }
 
   const admitido = preview || inicioSesion?.id === id;
+  useEffect(() => {
+    if (!admitido || !sinMedios || solicitandoMedios) return;
+    const timeout = window.setTimeout(() => setAvisoActivarMediosVisible(false), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [admitido, sinMedios, solicitandoMedios]);
+
   const totalTarjetas = pares.length + 1;
   const hayPresentadorPantalla = Boolean(presentadorPantalla);
   const presentacionLocal = Boolean(presentadorPantalla && presentadorPantalla.socketId === socketIdLocal);
@@ -1609,7 +1616,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 </Button>
               </div>
             )}
-            {admitido && (sinMedios || solicitandoMedios) && (
+            {admitido && (solicitandoMedios || (sinMedios && avisoActivarMediosVisible)) && (
               <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-lg border border-blue-500/40 bg-[var(--sala-panel)] p-3">
                 <span className="hidden size-9 shrink-0 place-items-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300 md:grid"><IconoSalaUX nombre="videocam" /></span>
                 <div className="min-w-0 flex-1">
@@ -1619,6 +1626,14 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 {!solicitandoMedios && <Button onClick={() => solicitarMedios(DISPOSITIVOS)} className="!min-h-10 !px-2 !py-1 !text-xs md:!px-3">
                   <span className="md:hidden">Activar AV</span><span className="hidden md:inline">Activar cámara y micrófono</span>
                 </Button>}
+                {!solicitandoMedios && <button
+                  type="button"
+                  aria-label="Cerrar aviso para activar cámara y micrófono"
+                  onClick={() => setAvisoActivarMediosVisible(false)}
+                  className="grid size-9 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                >
+                  <IconoSalaUX nombre="close" />
+                </button>}
               </div>
             )}
             {errorMultimedia && (
