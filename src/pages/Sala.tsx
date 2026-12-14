@@ -1707,7 +1707,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                         {!presentacionLocal && <p role="status" className="text-xs text-blue-200 md:hidden">
                           {nombrePresentador} está presentando. Podrás compartir cuando termine.
                         </p>}
-                        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-300">Participantes</h2>
                         <div role="group" aria-label="Participantes de la sala" className="sala-presentacion-participantes sala-video-scroll grid max-h-48 grid-cols-2 gap-2 overflow-y-auto md:min-h-0 md:flex-1 md:max-h-none md:overflow-y-auto md:pb-1">
                           {tarjetasParticipantes}
                         </div>
@@ -1716,11 +1715,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                   </>
                 ) : (
                   <>
-                    <h2 className="shrink-0 text-sm font-medium text-slate-200">
-                      <span className="md:hidden">{totalTarjetas} {totalTarjetas === 1 ? "participante" : "participantes"}</span>
-                      <span className="hidden md:inline">Participantes en sesión</span>
-                      <span className="ml-2 hidden rounded border border-[var(--sala-borde)] bg-[var(--sala-control)] px-1.5 py-0.5 font-mono text-[10px] text-blue-200 md:inline">{totalTarjetas} en pantalla</span>
-                    </h2>
                     <div className="flex min-h-0 flex-1 flex-col">
                       <div ref={gridViewportRef} className="sala-video-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
                         <div
