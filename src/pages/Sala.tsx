@@ -1354,7 +1354,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
   const admitido = preview || inicioSesion?.id === id;
   const totalTarjetas = pares.length + 1;
-  const participantesActivos = Math.max(totalTarjetas, preview ? 1 : participants.length);
   const hayPresentadorPantalla = Boolean(presentadorPantalla);
   const presentacionLocal = Boolean(presentadorPantalla && presentadorPantalla.socketId === socketIdLocal);
   const bloquearCamaraPorPresentacion = presentacionLocal || camaraPausadaPorPantalla || Boolean(capturaPantalla);
@@ -1524,26 +1523,39 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             <IconoSalaUX nombre="arrow_back" /><span>Volver<span className="hidden md:inline"> al panel</span></span>
           </Button>
           <h1 className="min-w-0 truncate text-sm font-bold text-white md:text-lg" title={roomName}>{roomName}</h1>
-          <div className="hidden min-w-0 items-center gap-2 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-0.5 md:flex">
-            <span className="truncate font-mono text-xs text-slate-300">ID: <b className="text-white">{displayedRoomId}</b></span>
-            <button type="button" onClick={() => void copyRoomId("ID copiado")} className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-blue-300 hover:text-white">
-              <IconoSalaUX nombre="content_copy" /> Copiar ID
-            </button>
+          <div className="hidden min-w-0 items-center gap-2 md:flex">
+            <div className="flex min-w-0 items-center gap-2 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-0.5">
+              <span className="truncate font-mono text-xs text-slate-300">ID: <b className="text-white">{displayedRoomId}</b></span>
+              <button type="button" onClick={() => void copyRoomId("ID copiado")} className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-blue-300 hover:text-white">
+                <IconoSalaUX nombre="content_copy" /> Copiar ID
+              </button>
+            </div>
+            {owner && <>
+              <Button variant="secondary" className="!px-2 !py-1 !text-xs" onClick={() => setEditOpen(true)}><IconoSalaUX nombre="edit" className="text-blue-300" /> Editar sala</Button>
+              <Button variant="secondary" className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300" onClick={() => setDeleteOpen(true)}>Eliminar sala</Button>
+            </>}
           </div>
           <span className="ml-auto shrink-0 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1 text-[10px] text-blue-200 md:text-xs">
             <span className="hidden text-slate-300 md:inline">Rol: </span>
             <span className="md:hidden" aria-hidden="true">{owner ? "Anf." : "Inv."}</span>
             <span className="sr-only md:not-sr-only">{owner ? "Anfitrión" : "Invitado"}</span>
           </span>
+          <span className="hidden shrink-0 items-center gap-1.5 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1 text-xs text-slate-300 md:inline-flex">
+            <IconoSalaUX nombre="schedule" className="text-blue-300" /> Tiempo: <RelojSala key={id} desde={inicioSesion?.id === id ? inicioSesion.desde : null} />
+          </span>
           <Button variant="secondary" aria-label="Salir de la sala" onClick={() => setLeaveOpen(true)}
             className="!min-h-10 shrink-0 !border-red-500/40 !bg-transparent !px-2 !text-xs !text-red-300 hover:!bg-red-950/60 md:!px-3">
             <IconoSalaUX nombre="logout" /><span className="hidden md:inline">Salir de la sala</span>
           </Button>
         </div>
-        <div className="flex items-center gap-2 border-t border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-1 md:hidden">
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-1 md:hidden">
           <button type="button" aria-label="Copiar ID de la sala" onClick={() => void copyRoomId("ID copiado")} className="inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded border border-[var(--sala-borde)] px-2 font-mono text-xs">
             <span className="truncate">ID: <b className="text-white">{displayedRoomId}</b></span><IconoSalaUX nombre="content_copy" className="text-blue-300" />
           </button>
+          {owner && <>
+            <Button variant="secondary" onClick={() => setEditOpen(true)} className="!px-2 !py-1 !text-xs"><IconoSalaUX nombre="edit" className="text-blue-300" /> Editar sala</Button>
+            <Button variant="secondary" onClick={() => setDeleteOpen(true)} className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300">Eliminar sala</Button>
+          </>}
           <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border border-current/25 px-2 py-0.5 text-xs ${connectionTone}`}>
             <span className={`size-1.5 rounded-full ${connectionDotTone}`} />{connection === "conectado" ? "En línea" : connectionLabel}
           </span>
@@ -1553,21 +1565,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       <div className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,30%)]" : ""}`}>
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className={`sala-video-layout flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
-            <div className="hidden min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-2 text-xs text-slate-300 md:flex">
-              <span className="flex items-center gap-1.5"><IconoSalaUX nombre="schedule" className="text-blue-300" /> Tiempo: <RelojSala key={id} desde={inicioSesion?.id === id ? inicioSesion.desde : null} /></span>
-              <span className="flex items-center gap-1.5"><IconoSalaUX nombre="group" className="text-emerald-400" />{!admitido ? "Participantes…" : `${participantesActivos} ${participantesActivos === 1 ? "participante activo" : "participantes activos"}`}</span>
-              <span role="status" className={`inline-flex items-center gap-1.5 rounded-full border border-current/25 px-2 py-0.5 ${connectionTone}`}>
-                <span className={`size-1.5 rounded-full ${connectionDotTone}`} />{connectionLabel}
-              </span>
-              {owner && <div className="ml-auto flex gap-2">
-                <Button variant="secondary" className="!px-2 !py-1 !text-xs" onClick={() => setEditOpen(true)}><IconoSalaUX nombre="edit" className="text-blue-300" /> Editar sala</Button>
-                <Button variant="secondary" className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300" onClick={() => setDeleteOpen(true)}>Eliminar sala</Button>
-              </div>}
-            </div>
-            {owner && <div className="flex gap-2 md:hidden">
-              <Button variant="secondary" onClick={() => setEditOpen(true)} className="flex-1 !px-2 !py-1 !text-xs">Editar sala</Button>
-              <Button variant="secondary" onClick={() => setDeleteOpen(true)} className="flex-1 !border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300">Eliminar sala</Button>
-            </div>}
             {success && <StatusMessage type="success">{success}</StatusMessage>}
             {admitido && (connection === "reconectando" || connection === "error") && (
               <div role={connection === "error" ? "alert" : "status"} className={`flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}>
