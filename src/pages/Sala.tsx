@@ -1371,9 +1371,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const nombrePresentador = presentacionLocal
     ? "Tú"
     : presentadorPantalla?.displayName.trim() || "Un participante";
-  const etiquetaPantalla = presentacionLocal
-    ? capturaPantalla?.getVideoTracks()[0]?.label || "Pantalla compartida"
-    : "Pantalla compartida";
   const pantallaDisponible = window.isSecureContext &&
     typeof navigator.mediaDevices?.getDisplayMedia === "function";
   const ayudaPantalla = !pantallaDisponible
@@ -1704,30 +1701,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                   <>
                     <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 md:grid-cols-[minmax(0,1fr)_clamp(11rem,22%,22rem)] md:grid-rows-1 md:gap-3">
                       <div className="flex min-h-0 min-w-0 flex-col gap-2">
-                        <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-control)] p-2 sm:px-3">
-                          <span className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold ${
-                            presentacionLocal
-                              ? "bg-emerald-950/70 text-emerald-300"
-                              : "bg-blue-950/70 text-blue-200"
-                          }`}>
-                            <span className={`size-2 rounded-full ${presentacionLocal ? "bg-emerald-400" : "bg-blue-400"}`} />
-                            {presentacionLocal ? "Estás presentando" : `${nombrePresentador} está presentando`}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate rounded bg-[#051424] px-2 py-1 text-xs text-slate-300" title={etiquetaPantalla}>
-                            {etiquetaPantalla}
-                          </span>
-                          {presentacionLocal && (
-                            <Button
-                              onClick={() => setConfirmarDetenerPantalla(true)}
-                              disabled={pantallaCargando}
-                              aria-label="Dejar de compartir pantalla"
-                              className="min-h-10 !bg-red-700 !px-3 !py-1.5 text-xs hover:!bg-red-800"
-                            >
-                              {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" />}
-                              {pantallaCargando ? "Finalizando…" : "Dejar de compartir"}
-                            </Button>
-                          )}
-                        </div>
                         <VideoCompartido stream={streamPresentado} nombre={nombrePresentador} />
                       </div>
                       <div className="flex min-h-0 min-w-0 flex-col gap-2 md:overflow-hidden">
