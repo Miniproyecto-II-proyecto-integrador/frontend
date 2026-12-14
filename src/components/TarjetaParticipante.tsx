@@ -101,11 +101,11 @@ export default function TarjetaParticipante({
           />
         )}
         {!visible && <div className="flex flex-col items-center gap-2 px-1 text-center">
-          {avatar ? <Avatar value={avatar} className="size-10 border-2 border-white/10 sm:size-14" /> : (
-            <span aria-hidden="true" className={`grid size-10 place-items-center rounded-full border-2 border-white/10 text-sm font-bold text-white sm:size-14 ${local ? "bg-blue-600" : "bg-violet-700"}`}>{iniciales}</span>
+          {avatar ? <Avatar value={avatar} className="size-12 border-2 border-white/10 sm:size-16" /> : (
+            <span aria-hidden="true" className={`grid size-12 place-items-center rounded-full border-2 border-white/10 text-sm font-bold text-white sm:size-16 ${local ? "bg-blue-600" : "bg-violet-700"}`}>{iniciales}</span>
           )}
-          {!estado && <span className="rounded-full bg-[#051424] px-2 py-0.5 text-xs text-slate-300">
-            {camaraPausada ? "Cámara pausada" : compartiendoPantalla ? "Presentando pantalla" : "Sin transmisión de video"}
+          {!estado && (camaraPausada || compartiendoPantalla) && <span className="rounded-full bg-[#051424] px-2 py-0.5 text-xs text-slate-300">
+            {camaraPausada ? "Cámara pausada" : "Presentando pantalla"}
           </span>}
         </div>}
         {estado && <div role="status" className="absolute inset-x-1 bottom-1 flex flex-wrap items-center justify-center gap-x-2 rounded-md bg-[#051424]/95 p-1 text-center text-xs text-slate-200">

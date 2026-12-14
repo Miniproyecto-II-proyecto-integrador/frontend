@@ -1569,7 +1569,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         </div>
       </header>
 
-      <div className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,30%)]" : ""}`}>
+      <div className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,24%)]" : ""}`}>
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className={`sala-video-layout flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
             {success && <StatusMessage type="success">{success}</StatusMessage>}
@@ -1827,7 +1827,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             <div className="flex min-w-0 items-center gap-1">
               <Button variant="secondary" aria-pressed={panel === "chat"} onClick={() => setPanel("chat")}
                 className={panel === "chat" ? "!border-blue-500/50 !bg-[var(--sala-control)] !px-2 !text-xs" : "!border-transparent !bg-transparent !px-2 !text-xs"}>
-                <span className="md:hidden">Chat</span><span className="hidden md:inline">Chat de la sala</span>
+                Chat
               </Button>
               <Button variant="secondary" aria-pressed={panel === "participantes"} onClick={() => setPanel("participantes")}
                 className={panel === "participantes" ? "!border-blue-500/50 !bg-[var(--sala-control)] !px-2 !text-xs" : "!border-transparent !bg-transparent !px-2 !text-xs"}>
