@@ -1,6 +1,11 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
 export default function Inicio() {
+  useEffect(() => {
+    document.title = 'Inicio | Study Room';
+  }, []);
+
   return (
     <section className="flex flex-1 flex-col items-center justify-center w-full px-4 py-20 md:py-28 text-center">
       {/* Badge superior */}
@@ -30,7 +35,7 @@ export default function Inicio() {
         </Link>
         <Link
           to="/ingreso"
-          className="inline-flex items-center justify-center rounded-xl bg-[#161b28] px-7 py-3.5 text-sm md:text-base font-semibold text-slate-200 border border-slate-800/80 transition-all hover:bg-slate-800 hover:text-white active:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-700 focus:ring-offset-2 focus:ring-offset-[#070b14]"
+          className="inline-flex items-center justify-center rounded-xl bg-[#161b28] px-7 py-3.5 text-sm md:text-base font-semibold text-slate-200 border border-slate-800/80 transition-all hover:bg-slate-800 hover:text-white active:bg-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
         >
           Iniciar sesión
         </Link>
