@@ -18,7 +18,7 @@ export default function Ayuda() {
             to="/declaracion-accesibilidad"
             className="text-sm font-medium text-blue-300 underline underline-offset-4 hover:text-white"
           >
-            Consultar declaración de accesibilidad (WCAG 2.2 AA)
+            Declaración de accesibilidad (WCAG 2.2 AA)
           </Link>
         </div>
       </div>

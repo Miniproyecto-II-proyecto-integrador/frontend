@@ -212,12 +212,14 @@ export default function Layout() {
         <footer className="w-full bg-[#090d19] border-t border-slate-800/70 py-5 px-6 text-center text-xs text-slate-300">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-4 gap-y-2">
             <span>&copy; {new Date().getFullYear()} Study Room · Espacio digital de estudio colaborativo</span>
-            <Link
-              to="/declaracion-accesibilidad"
-              className="text-blue-300 underline underline-offset-4 transition-colors hover:text-white"
-            >
-              Declaración de accesibilidad
-            </Link>
+            {location.pathname === '/' && (
+              <Link
+                to="/declaracion-accesibilidad"
+                className="text-blue-300 underline underline-offset-4 transition-colors hover:text-white"
+              >
+                Declaración de accesibilidad
+              </Link>
+            )}
           </div>
         </footer>
       )}
