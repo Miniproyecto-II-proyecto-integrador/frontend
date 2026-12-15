@@ -321,6 +321,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
+  const [avisoActivarMediosVisible, setAvisoActivarMediosVisible] = useState(true);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [newMessages, setNewMessages] = useState(false);
@@ -1308,6 +1309,19 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date(value));
+  const sameLocalDay = (first: Date, second: Date) =>
+    first.getFullYear() === second.getFullYear() &&
+    first.getMonth() === second.getMonth() &&
+    first.getDate() === second.getDate();
+  const formatMessageDate = (value: string) => {
+    const date = new Date(value);
+    const today = new Date();
+    if (sameLocalDay(date, today)) return "Hoy";
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    if (sameLocalDay(date, yesterday)) return "Ayer";
+    return new Intl.DateTimeFormat("es-CO", { dateStyle: "long" }).format(date);
+  };
   const displayedRoomId = id || (preview ? "ALGEBRA" : "");
   const connectionLabel =
     connection === "conectado" ? "Conectado" :
@@ -1353,8 +1367,13 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }
 
   const admitido = preview || inicioSesion?.id === id;
+  useEffect(() => {
+    if (!admitido || !sinMedios || solicitandoMedios) return;
+    const timeout = window.setTimeout(() => setAvisoActivarMediosVisible(false), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [admitido, sinMedios, solicitandoMedios]);
+
   const totalTarjetas = pares.length + 1;
-  const participantesActivos = Math.max(totalTarjetas, preview ? 1 : participants.length);
   const hayPresentadorPantalla = Boolean(presentadorPantalla);
   const presentacionLocal = Boolean(presentadorPantalla && presentadorPantalla.socketId === socketIdLocal);
   const bloquearCamaraPorPresentacion = presentacionLocal || camaraPausadaPorPantalla || Boolean(capturaPantalla);
@@ -1365,9 +1384,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const nombrePresentador = presentacionLocal
     ? "Tú"
     : presentadorPantalla?.displayName.trim() || "Un participante";
-  const etiquetaPantalla = presentacionLocal
-    ? capturaPantalla?.getVideoTracks()[0]?.label || "Pantalla compartida"
-    : "Pantalla compartida";
   const pantallaDisponible = window.isSecureContext &&
     typeof navigator.mediaDevices?.getDisplayMedia === "function";
   const ayudaPantalla = !pantallaDisponible
@@ -1524,50 +1540,48 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             <IconoSalaUX nombre="arrow_back" /><span>Volver<span className="hidden md:inline"> al panel</span></span>
           </Button>
           <h1 className="min-w-0 truncate text-sm font-bold text-white md:text-lg" title={roomName}>{roomName}</h1>
-          <div className="hidden min-w-0 items-center gap-2 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-0.5 md:flex">
-            <span className="truncate font-mono text-xs text-slate-300">ID: <b className="text-white">{displayedRoomId}</b></span>
-            <button type="button" onClick={() => void copyRoomId("ID copiado")} className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-blue-300 hover:text-white">
-              <IconoSalaUX nombre="content_copy" /> Copiar ID
-            </button>
+          <div className="hidden min-w-0 items-center gap-2 md:flex">
+            <div className="flex min-w-0 items-center gap-2 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-0.5">
+              <span className="truncate font-mono text-xs text-slate-300">ID: <b className="text-white">{displayedRoomId}</b></span>
+              <button type="button" onClick={() => void copyRoomId("ID copiado")} className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-blue-300 hover:text-white">
+                <IconoSalaUX nombre="content_copy" /> Copiar ID
+              </button>
+            </div>
+            {owner && <>
+              <Button variant="secondary" className="!px-2 !py-1 !text-xs" onClick={() => setEditOpen(true)}><IconoSalaUX nombre="edit" className="text-blue-300" /> Editar sala</Button>
+              <Button variant="secondary" className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300" onClick={() => setDeleteOpen(true)}>Eliminar sala</Button>
+            </>}
           </div>
           <span className="ml-auto shrink-0 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1 text-[10px] text-blue-200 md:text-xs">
             <span className="hidden text-slate-300 md:inline">Rol: </span>
             <span className="md:hidden" aria-hidden="true">{owner ? "Anf." : "Inv."}</span>
             <span className="sr-only md:not-sr-only">{owner ? "Anfitrión" : "Invitado"}</span>
           </span>
+          <span className="hidden shrink-0 items-center gap-1.5 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1 text-xs text-slate-300 md:inline-flex">
+            <IconoSalaUX nombre="schedule" className="text-blue-300" /> Tiempo: <RelojSala key={id} desde={inicioSesion?.id === id ? inicioSesion.desde : null} />
+          </span>
           <Button variant="secondary" aria-label="Salir de la sala" onClick={() => setLeaveOpen(true)}
             className="!min-h-10 shrink-0 !border-red-500/40 !bg-transparent !px-2 !text-xs !text-red-300 hover:!bg-red-950/60 md:!px-3">
             <IconoSalaUX nombre="logout" /><span className="hidden md:inline">Salir de la sala</span>
           </Button>
         </div>
-        <div className="flex items-center gap-2 border-t border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-1 md:hidden">
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-1 md:hidden">
           <button type="button" aria-label="Copiar ID de la sala" onClick={() => void copyRoomId("ID copiado")} className="inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded border border-[var(--sala-borde)] px-2 font-mono text-xs">
             <span className="truncate">ID: <b className="text-white">{displayedRoomId}</b></span><IconoSalaUX nombre="content_copy" className="text-blue-300" />
           </button>
+          {owner && <>
+            <Button variant="secondary" onClick={() => setEditOpen(true)} className="!px-2 !py-1 !text-xs"><IconoSalaUX nombre="edit" className="text-blue-300" /> Editar sala</Button>
+            <Button variant="secondary" onClick={() => setDeleteOpen(true)} className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300">Eliminar sala</Button>
+          </>}
           <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border border-current/25 px-2 py-0.5 text-xs ${connectionTone}`}>
             <span className={`size-1.5 rounded-full ${connectionDotTone}`} />{connection === "conectado" ? "En línea" : connectionLabel}
           </span>
         </div>
       </header>
 
-      <div className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,30%)]" : ""}`}>
+      <div className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,24%)]" : ""}`}>
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className={`sala-video-layout flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
-            <div className="hidden min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-2 text-xs text-slate-300 md:flex">
-              <span className="flex items-center gap-1.5"><IconoSalaUX nombre="schedule" className="text-blue-300" /> Tiempo: <RelojSala key={id} desde={inicioSesion?.id === id ? inicioSesion.desde : null} /></span>
-              <span className="flex items-center gap-1.5"><IconoSalaUX nombre="group" className="text-emerald-400" />{!admitido ? "Participantes…" : `${participantesActivos} ${participantesActivos === 1 ? "participante activo" : "participantes activos"}`}</span>
-              <span role="status" className={`inline-flex items-center gap-1.5 rounded-full border border-current/25 px-2 py-0.5 ${connectionTone}`}>
-                <span className={`size-1.5 rounded-full ${connectionDotTone}`} />{connectionLabel}
-              </span>
-              {owner && <div className="ml-auto flex gap-2">
-                <Button variant="secondary" className="!px-2 !py-1 !text-xs" onClick={() => setEditOpen(true)}><IconoSalaUX nombre="edit" className="text-blue-300" /> Editar sala</Button>
-                <Button variant="secondary" className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300" onClick={() => setDeleteOpen(true)}>Eliminar sala</Button>
-              </div>}
-            </div>
-            {owner && <div className="flex gap-2 md:hidden">
-              <Button variant="secondary" onClick={() => setEditOpen(true)} className="flex-1 !px-2 !py-1 !text-xs">Editar sala</Button>
-              <Button variant="secondary" onClick={() => setDeleteOpen(true)} className="flex-1 !border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300">Eliminar sala</Button>
-            </div>}
             {success && <StatusMessage type="success">{success}</StatusMessage>}
             {admitido && (connection === "reconectando" || connection === "error") && (
               <div role={connection === "error" ? "alert" : "status"} className={`flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}>
@@ -1612,7 +1626,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 </Button>
               </div>
             )}
-            {admitido && (sinMedios || solicitandoMedios) && (
+            {admitido && (solicitandoMedios || (sinMedios && avisoActivarMediosVisible)) && (
               <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-lg border border-blue-500/40 bg-[var(--sala-panel)] p-3">
                 <span className="hidden size-9 shrink-0 place-items-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300 md:grid"><IconoSalaUX nombre="videocam" /></span>
                 <div className="min-w-0 flex-1">
@@ -1622,6 +1636,14 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 {!solicitandoMedios && <Button onClick={() => solicitarMedios(DISPOSITIVOS)} className="!min-h-10 !px-2 !py-1 !text-xs md:!px-3">
                   <span className="md:hidden">Activar AV</span><span className="hidden md:inline">Activar cámara y micrófono</span>
                 </Button>}
+                {!solicitandoMedios && <button
+                  type="button"
+                  aria-label="Cerrar aviso para activar cámara y micrófono"
+                  onClick={() => setAvisoActivarMediosVisible(false)}
+                  className="grid size-9 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                >
+                  <IconoSalaUX nombre="close" />
+                </button>}
               </div>
             )}
             {errorMultimedia && (
@@ -1690,40 +1712,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <section aria-label={presentadorPantalla ? "Pantalla compartida y participantes" : "Audio y video de participantes"} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4">
                 {presentadorPantalla ? (
                   <>
-                    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 md:grid-cols-[minmax(0,1fr)_clamp(11rem,22%,22rem)] md:grid-rows-1 md:gap-3">
+                    <div className={`grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 ${panel ? "md:grid-cols-[minmax(0,1fr)_clamp(11rem,22%,22rem)]" : "md:grid-cols-[minmax(0,1fr)_clamp(11rem,17%,22rem)]"} md:grid-rows-1 md:gap-3`}>
                       <div className="flex min-h-0 min-w-0 flex-col gap-2">
-                        <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-control)] p-2 sm:px-3">
-                          <span className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold ${
-                            presentacionLocal
-                              ? "bg-emerald-950/70 text-emerald-300"
-                              : "bg-blue-950/70 text-blue-200"
-                          }`}>
-                            <span className={`size-2 rounded-full ${presentacionLocal ? "bg-emerald-400" : "bg-blue-400"}`} />
-                            {presentacionLocal ? "Estás presentando" : `${nombrePresentador} está presentando`}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate rounded bg-[#051424] px-2 py-1 text-xs text-slate-300" title={etiquetaPantalla}>
-                            {etiquetaPantalla}
-                          </span>
-                          {presentacionLocal && (
-                            <Button
-                              onClick={() => setConfirmarDetenerPantalla(true)}
-                              disabled={pantallaCargando}
-                              aria-label="Dejar de compartir pantalla"
-                              className="min-h-10 !bg-red-700 !px-3 !py-1.5 text-xs hover:!bg-red-800"
-                            >
-                              {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" />}
-                              {pantallaCargando ? "Finalizando…" : "Dejar de compartir"}
-                            </Button>
-                          )}
-                        </div>
                         <VideoCompartido stream={streamPresentado} nombre={nombrePresentador} />
                       </div>
                       <div className="flex min-h-0 min-w-0 flex-col gap-2 md:overflow-hidden">
                         {!presentacionLocal && <p role="status" className="text-xs text-blue-200 md:hidden">
                           {nombrePresentador} está presentando. Podrás compartir cuando termine.
                         </p>}
-                        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-300">Participantes</h2>
-                        <div role="group" aria-label="Participantes de la sala" className="sala-presentacion-participantes sala-video-scroll grid max-h-48 grid-cols-2 gap-2 overflow-y-auto md:min-h-0 md:flex-1 md:max-h-none md:overflow-y-auto md:pb-1">
+                        <div role="group" aria-label="Participantes de la sala" className={`sala-presentacion-participantes sala-video-scroll grid max-h-48 grid-cols-1 gap-2 overflow-y-auto ${totalTarjetas <= 3 ? "content-center" : "content-start"} md:min-h-0 md:flex-1 md:max-h-none md:overflow-y-auto md:pb-1`}>
                           {tarjetasParticipantes}
                         </div>
                       </div>
@@ -1731,11 +1728,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                   </>
                 ) : (
                   <>
-                    <h2 className="shrink-0 text-sm font-medium text-slate-200">
-                      <span className="md:hidden">{totalTarjetas} {totalTarjetas === 1 ? "participante" : "participantes"}</span>
-                      <span className="hidden md:inline">Participantes en sesión</span>
-                      <span className="ml-2 hidden rounded border border-[var(--sala-borde)] bg-[var(--sala-control)] px-1.5 py-0.5 font-mono text-[10px] text-blue-200 md:inline">{totalTarjetas} en pantalla</span>
-                    </h2>
                     <div className="flex min-h-0 flex-1 flex-col">
                       <div ref={gridViewportRef} className="sala-video-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
                         <div
@@ -1781,7 +1773,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 : presentacionLocal ? "Dejar de compartir pantalla"
                   : !pantallaDisponible || preview ? "Compartir pantalla no disponible"
                     : presentadorPantalla ? `${nombrePresentador} está presentando` : "Compartir pantalla"}
-              aria-describedby={ayudaPantalla && (pantallaDisponible || preview || avisoCompatibilidadVisible) ? "ayuda-compartir-pantalla" : undefined}
+              aria-describedby={ayudaPantalla && (pantallaDisponible || preview || avisoCompatibilidadVisible) && !(presentadorPantalla && !presentacionLocal) ? "ayuda-compartir-pantalla" : undefined}
               aria-pressed={presentacionLocal}
               aria-busy={pantallaCargando}
               onClick={() => presentacionLocal ? setConfirmarDetenerPantalla(true) : void iniciarPantalla()}
@@ -1802,20 +1794,20 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <IconoSalaUX nombre="group" className="text-blue-300" /><span className="md:hidden">{participants.length} pers.</span><span className="hidden md:inline">Participantes ({participants.length})</span>
             </Button>
           </nav>
-          {ayudaPantalla && (pantallaDisponible || preview) && (
-            <p id="ayuda-compartir-pantalla" role="note" className={`shrink-0 px-3 pb-2 text-center text-xs text-amber-200 md:px-5 ${presentadorPantalla && !presentacionLocal ? "hidden md:block" : ""}`}>
+          {ayudaPantalla && (pantallaDisponible || preview) && !(presentadorPantalla && !presentacionLocal) && (
+            <p id="ayuda-compartir-pantalla" role="note" className="shrink-0 px-3 pb-2 text-center text-xs text-amber-200 md:px-5">
               {ayudaPantalla}
             </p>
           )}
         </div>
         {panel && (
         <aside id="panel-sala" ref={panelRef} aria-label="Panel de chat y participantes"
-          className="sala-panel fixed inset-x-0 top-0 z-40 flex min-h-0 flex-col overflow-hidden border-l border-[var(--sala-borde)] bg-[var(--sala-panel)] md:static">
+          className="sala-panel fixed inset-x-0 top-0 z-40 flex min-h-0 flex-col overflow-hidden border-l border-[var(--sala-borde)] bg-[var(--sala-panel)] md:static md:mb-5">
           <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--sala-borde)] bg-[var(--sala-fondo)] px-3 py-1">
             <div className="flex min-w-0 items-center gap-1">
               <Button variant="secondary" aria-pressed={panel === "chat"} onClick={() => setPanel("chat")}
                 className={panel === "chat" ? "!border-blue-500/50 !bg-[var(--sala-control)] !px-2 !text-xs" : "!border-transparent !bg-transparent !px-2 !text-xs"}>
-                <span className="md:hidden">Chat</span><span className="hidden md:inline">Chat de la sala</span>
+                Chat de la sala
               </Button>
               <Button variant="secondary" aria-pressed={panel === "participantes"} onClick={() => setPanel("participantes")}
                 className={panel === "participantes" ? "!border-blue-500/50 !bg-[var(--sala-control)] !px-2 !text-xs" : "!border-transparent !bg-transparent !px-2 !text-xs"}>
@@ -1888,36 +1880,48 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {messages.map((message) => {
+                  {messages.map((message, index) => {
                     const own = ownMessage(message);
                     const avatarAutor = message.senderUid === null
                       ? null
                       : (message.senderUid === user?.uid ? avatarLocal : null) || message.senderAvatar?.trim();
+                    const fecha = new Date(message.createdAt);
+                    const fechaAnterior = index > 0 ? new Date(messages[index - 1].createdAt) : null;
+                    const primeraDelDia = !fechaAnterior || !sameLocalDay(fecha, fechaAnterior);
                     return (
-                      <article key={message.id} className={`flex items-start gap-2 ${own ? "flex-row-reverse" : ""}`} aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
-                        {avatarAutor ? <Avatar value={avatarAutor} className="size-7 shrink-0" /> : (
-                          <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-xs font-bold text-white"
-                            style={{ backgroundColor: colorParticipante({ uid: message.senderUid ?? "", displayName: message.senderName, online: true }) }}>
-                            {inicialParticipante(own ? nombreLocal : message.senderName)}
-                          </span>
+                      <div key={message.id} className="space-y-3">
+                        {primeraDelDia && (
+                          <div className="flex justify-center py-1">
+                            <time dateTime={message.createdAt} className="rounded-full border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-1 text-[11px] font-medium text-slate-300 shadow-sm">
+                              {formatMessageDate(message.createdAt)}
+                            </time>
+                          </div>
                         )}
-                        <div className={`flex min-w-0 max-w-[85%] flex-col ${own ? "items-end" : "items-start"}`}>
-                          <div className="mb-1 flex max-w-full items-baseline gap-2 text-xs">
-                            <span className="min-w-0 wrap-anywhere font-semibold text-white">{own ? (nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`) : message.senderName || "Usuario eliminado"}</span>
-                            <time className="ml-auto shrink-0 font-mono text-[10px] text-slate-400" dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
+                        <article className={`flex items-start gap-2 ${own ? "flex-row-reverse" : ""}`} aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
+                          {avatarAutor ? <Avatar value={avatarAutor} className="size-7 shrink-0" /> : (
+                            <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-xs font-bold text-white"
+                              style={{ backgroundColor: colorParticipante({ uid: message.senderUid ?? "", displayName: message.senderName, online: true }) }}>
+                              {inicialParticipante(own ? nombreLocal : message.senderName)}
+                            </span>
+                          )}
+                          <div className={`flex min-w-0 max-w-[85%] flex-col ${own ? "items-end" : "items-start"}`}>
+                            <div className="mb-1 flex max-w-full items-baseline gap-2 text-xs">
+                              <span className="min-w-0 wrap-anywhere font-semibold text-white">{own ? (nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`) : message.senderName || "Usuario eliminado"}</span>
+                              <time className="ml-auto shrink-0 font-mono text-[10px] text-slate-400" dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
+                            </div>
+                            <div className={`max-w-full rounded-md border px-2.5 py-2 text-slate-200 ${own ? "border-blue-500/30 bg-blue-950/60" : "border-[var(--sala-borde)] bg-[var(--sala-control)]"}`}>
+                              <p className="whitespace-pre-wrap wrap-anywhere text-[13px] leading-relaxed">{message.content}</p>
+                              {message.estado === "enviando" && <p className="mt-1 text-[11px] text-blue-100">Enviando…</p>}
+                              {message.estado === "fallido" && (
+                                <div className="mt-1 flex items-center gap-2 text-[11px]">
+                                  <span>No enviado</span>
+                                  <button type="button" className="underline" onClick={() => retryMessage(message)}>Reintentar</button>
+                                </div>
+                              )}
+                            </div>
                           </div>
-                          <div className={`max-w-full rounded-md border px-2.5 py-2 text-slate-200 ${own ? "border-blue-500/30 bg-blue-950/60" : "border-[var(--sala-borde)] bg-[var(--sala-control)]"}`}>
-                            <p className="whitespace-pre-wrap wrap-anywhere text-[13px] leading-relaxed">{message.content}</p>
-                            {message.estado === "enviando" && <p className="mt-1 text-[11px] text-blue-100">Enviando…</p>}
-                            {message.estado === "fallido" && (
-                              <div className="mt-1 flex items-center gap-2 text-[11px]">
-                                <span>No enviado</span>
-                                <button type="button" className="underline" onClick={() => retryMessage(message)}>Reintentar</button>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </article>
+                        </article>
+                      </div>
                     );
                   })}
                 </div>
