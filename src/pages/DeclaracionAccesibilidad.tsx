@@ -25,16 +25,16 @@ export default function DeclaracionAccesibilidad() {
 
         <header className="border-b border-[#1c2b3c] pb-5">
           <p className="text-xs font-semibold uppercase tracking-wider text-blue-300">
-            Compromiso de accesibilidad · US-15
+            ACCESIBILIDAD WEB
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">
             Declaración de accesibilidad
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-300">
-            Study Room busca garantizar el acceso equitativo a sus funcionalidades
-            de estudio colaborativo en tiempo real, tomando como referencia las
-            Pautas de Accesibilidad para el Contenido Web{" "}
-            <strong className="text-white">WCAG 2.2 Nivel AA</strong>.
+            En Study Room trabajamos para que cualquier estudiante pueda crear
+            salas, estudiar en equipo y colaborar sin barreras. La plataforma
+            toma como referencia las Pautas de Accesibilidad para el Contenido
+            Web <strong className="text-white">WCAG 2.2 Nivel AA</strong>.
           </p>
         </header>
 
@@ -44,34 +44,34 @@ export default function DeclaracionAccesibilidad() {
               id="alcance-accesibilidad"
               className="text-lg font-semibold text-white"
             >
-              Alcance cubierto (T1–T4)
+              Alcance de la plataforma
             </h2>
             <p>
-              Esta declaración aplica a la aplicación web publicada de Study Room y
-              sus cuatro flujos principales:
+              Esta declaración cubre la aplicación web de Study Room y sus
+              experiencias principales de estudio colaborativo:
             </p>
             <ul className="list-disc space-y-1.5 pl-5">
               <li>
-                <strong className="text-white">T1 — Identidad y salas:</strong>{" "}
-                registro, inicio de sesión, gestión de perfil, creación, edición,
-                eliminación e ingreso a salas por ID.
+                <strong className="text-white">Cuenta y salas de estudio:</strong>{" "}
+                registro, inicio de sesión, edición de perfil, creación y
+                administración de salas e ingreso mediante ID de invitación.
               </li>
               <li>
                 <strong className="text-white">
-                  T2 — Chat en tiempo real e historial:
+                  Chat en tiempo real e historial:
                 </strong>{" "}
-                envío y lectura de mensajes instantáneos, consulta paginada del
-                historial y recuperación tras desconexiones.
+                envío y lectura de mensajes instantáneos, consulta de mensajes
+                anteriores y recuperación automática tras cortes de conexión.
               </li>
               <li>
-                <strong className="text-white">T3 — Interacción de audio y video:</strong>{" "}
-                activación y apagado independiente de cámara y micrófono, estados
-                visibles y accesibles para participantes locales y remotos.
+                <strong className="text-white">Audio y video:</strong>{" "}
+                control independiente de cámara y micrófono con estados visibles
+                y accesibles para todos los participantes.
               </li>
               <li>
-                <strong className="text-white">T4 — Compartir pantalla:</strong>{" "}
-                inicio, visualización y detención de presentaciones con anuncio de
-                estado para toda la sala.
+                <strong className="text-white">Compartir pantalla:</strong>{" "}
+                inicio, visualización y detención de presentaciones con avisos
+                claros para quien presenta y para el resto de la sala.
               </li>
             </ul>
           </section>
@@ -86,34 +86,33 @@ export default function DeclaracionAccesibilidad() {
             <ul className="list-disc space-y-1.5 pl-5">
               <li>
                 <strong className="text-white">Navegación por teclado:</strong>{" "}
-                acceso completo a los controles de T1–T4 con teclado, enlace
-                «Saltar al contenido» visible al recibir foco, indicador de foco
-                visible de alto contraste y diálogos modales con cierre mediante{" "}
+                acceso completo a formularios, menús, salas, chat y controles
+                multimedia sin necesidad de ratón, enlace «Saltar al contenido»
+                visible al recibir foco, indicador de foco de alto contraste y
+                diálogos con cierre mediante{" "}
                 <kbd className="rounded border border-[#26384b] bg-[#051424] px-1.5 py-0.5 font-mono text-xs text-slate-200">
                   Escape
                 </kbd>{" "}
-                y retorno de foco al control de origen.
+                y retorno de foco al elemento de origen.
               </li>
               <li>
                 <strong className="text-white">
-                  Soporte para lectores de pantalla:
+                  Compatibilidad con lectores de pantalla (NVDA y VoiceOver):
                 </strong>{" "}
                 idioma declarado en español (<code className="font-mono text-xs text-blue-200">lang="es"</code>),
-                títulos únicos por vista, regiones semánticas, controles multimedia
-                con nombre y estado accesible (<code className="font-mono text-xs text-blue-200">aria-pressed</code>,{" "}
-                <code className="font-mono text-xs text-blue-200">aria-expanded</code>),
-                y anuncios mediante regiones vivas (<code className="font-mono text-xs text-blue-200">aria-live</code>)
-                para mensajes nuevos del chat, entradas/salidas, cambios de cámara o
-                micrófono y estado de pantalla compartida sin mover el foco.
+                títulos descriptivos por página, estructura semántica de
+                encabezados y regiones, controles de audio/video con nombre y
+                estado accesible, y anuncios automáticos para mensajes nuevos,
+                entradas o salidas de participantes, cambios de micrófono o
+                cámara y estado de presentaciones sin desplazar el foco.
               </li>
               <li>
                 <strong className="text-white">
-                  Legibilidad y formularios accesibles:
+                  Contraste, legibilidad y formularios:
                 </strong>{" "}
-                contraste de texto adecuado sobre fondos oscuros, etiquetas
-                asociadas explícitamente a cada campo, mensajes de error claros
-                anunciados automáticamente y autenticación compatible con
-                gestores de contraseñas.
+                paleta oscura diseñada para lectura prolongada con contraste AA,
+                etiquetas vinculadas a cada campo, mensajes de error claros y
+                formularios compatibles con gestores de contraseñas.
               </li>
             </ul>
           </section>
@@ -126,15 +125,15 @@ export default function DeclaracionAccesibilidad() {
               Compatibilidad y consideraciones técnicas
             </h2>
             <p>
-              Study Room está diseñado para funcionar con navegadores web modernos
-              actualizados (Chrome, Edge, Firefox) junto con lectores de pantalla
-              como <strong className="text-white">NVDA</strong> (Windows) y{" "}
-              <strong className="text-white">VoiceOver</strong> (macOS). La
-              compartición de pantalla (T4) depende del soporte de{" "}
-              <code className="font-mono text-xs text-blue-200">getDisplayMedia</code>{" "}
-              en el navegador del usuario; cuando no está disponible, la interfaz
-              deshabilita el control con una explicación clara y mantiene activos
-              audio, cámara y chat.
+              Study Room está optimizado para navegadores web modernos
+              actualizados (Chrome, Edge y Firefox) en combinación con lectores
+              de pantalla como <strong className="text-white">NVDA</strong> en
+              Windows y <strong className="text-white">VoiceOver</strong> en
+              macOS. La opción de compartir pantalla depende del soporte de
+              captura de pantalla del navegador; en dispositivos o navegadores
+              no compatibles, el botón permanece deshabilitado con una
+              explicación clara mientras el audio, la cámara y el chat siguen
+              funcionando con normalidad.
             </p>
           </section>
 
@@ -146,15 +145,11 @@ export default function DeclaracionAccesibilidad() {
               Reporte de incidencias y contacto
             </h2>
             <p>
-              Si encuentras una barrera de accesibilidad o tienes dificultades para
-              usar alguna función de Study Room con teclado o lector de pantalla,
-              puedes reportarla al equipo de desarrollo del proyecto{" "}
-              <strong className="text-white">
-                Study Room (MiniProyecto II · Ingeniería de Software, Universidad
-                del Valle)
-              </strong>{" "}
-              a través del repositorio oficial del proyecto en GitHub o los canales
-              académicos del equipo, indicando la pantalla, el navegador y la
+              Si detectas alguna barrera de accesibilidad o tienes dificultades
+              para utilizar Study Room con teclado o lector de pantalla, puedes
+              reportar la incidencia al equipo de soporte de Study Room a través
+              de nuestros canales oficiales de soporte o el repositorio del
+              proyecto, indicando la sección donde ocurrió, el navegador y la
               tecnología de apoyo utilizada.
             </p>
             <div className="pt-2">

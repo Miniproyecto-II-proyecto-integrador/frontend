@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { io } from "socket.io-client";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../auth/api";
 import {
@@ -1568,16 +1568,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <Button variant="secondary" className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300" onClick={() => setDeleteOpen(true)}>Eliminar sala</Button>
             </>}
           </div>
-          <Link
-            to="/declaracion-accesibilidad"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Declaración de accesibilidad (abre en una pestaña nueva)"
-            className="ml-auto hidden shrink-0 rounded px-1.5 py-1 text-xs text-blue-300 underline-offset-4 hover:text-white hover:underline sm:inline-flex"
-          >
-            Accesibilidad
-          </Link>
-          <span className="ml-auto shrink-0 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1 text-[10px] text-blue-200 sm:ml-0 md:text-xs">
+          <span className="ml-auto shrink-0 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1 text-[10px] text-blue-200 md:text-xs">
             <span className="hidden text-slate-300 md:inline">Rol: </span>
             <span className="md:hidden" aria-hidden="true">{owner ? "Anf." : "Inv."}</span>
             <span className="sr-only md:not-sr-only">{owner ? "Anfitrión" : "Invitado"}</span>
