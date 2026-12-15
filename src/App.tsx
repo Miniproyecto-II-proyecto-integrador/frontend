@@ -8,6 +8,7 @@ import Panel from './pages/Panel';
 import Perfil from './pages/Perfil';
 import Sala from './pages/Sala';
 import Ayuda from './pages/Ayuda';
+import DeclaracionAccesibilidad from './pages/DeclaracionAccesibilidad';
 import NoEncontrada from './pages/NoEncontrada';
 import PrivateRoute, { PublicRoute } from './auth/PrivateRoute';
 
@@ -38,6 +39,7 @@ function App() {
 
           {/* Rutas de apoyo */}
           <Route path="/ayuda" element={<Ayuda />} />
+          <Route path="/declaracion-accesibilidad" element={<DeclaracionAccesibilidad />} />
           <Route path="*" element={<NoEncontrada />} />
         </Route>
       </Routes>

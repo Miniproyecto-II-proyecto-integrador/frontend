@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { io } from "socket.io-client";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../auth/api";
 import {
@@ -350,7 +350,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }
 
   function anunciar(mensaje: string) {
-    if (anunciadorRef.current) anunciadorRef.current.textContent = mensaje;
+    const nodo = anunciadorRef.current;
+    if (!nodo) return;
+    nodo.textContent = "";
+    window.requestAnimationFrame(() => {
+      if (anunciadorRef.current) anunciadorRef.current.textContent = mensaje;
+    });
   }
 
   function limpiarErrorMultimediaTimeout() {
@@ -598,8 +603,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }, [connection, pares, salio, videoLocal, audioLocal]);
 
   useEffect(() => {
-    document.title = preview ? "Vista previa de sala | Study Room" : "Sala | Study Room";
-  }, [preview]);
+    document.title = preview
+      ? "Vista previa de sala | Study Room"
+      : roomName && roomName !== "Sala de estudio"
+        ? `${roomName} | Study Room`
+        : "Sala | Study Room";
+  }, [preview, roomName]);
 
   useEffect(() => {
     const userUid = user?.uid;
@@ -1043,6 +1052,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         });
         setSending(false);
         if (!nearBottomRef.current) setNewMessages(true);
+        if (!leavingRoomRef.current && message.senderUid !== user?.uid) {
+          const autor = message.senderName?.trim() || "Un participante";
+          anunciar(`Nuevo mensaje de ${autor}: ${message.content}`);
+        }
       });
 
       socket.on("presence:update", (payload: { roomId: string; uid: string; displayName: string; status: "online" | "offline" }) => {
@@ -1476,6 +1489,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
   return (
     <section key="sala-activa" className="sala-page flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-[var(--sala-fondo)]">
+      <a
+        href="#contenido-sala"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-[#2563eb] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Saltar al contenido
+      </a>
       {copyToast && (
         <div
           role={copyToast.tipo === "error" ? "alert" : "status"}
@@ -1490,9 +1509,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       )}
       {avisoPantalla && (
         <div
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
           className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-3 z-[60] flex w-[calc(100%-1.5rem)] max-w-sm items-center gap-2 rounded-lg border border-blue-500/35 bg-blue-950/95 px-3 py-2 text-sm text-blue-100 shadow-xl md:bottom-5 md:right-4"
         >
           <IconoSalaUX nombre="info" className="shrink-0 text-blue-300" />
@@ -1530,7 +1546,16 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <IconoSalaUX nombre="content_copy" /> Copiar ID
             </button>
           </div>
-          <span className="ml-auto shrink-0 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1 text-[10px] text-blue-200 md:text-xs">
+          <Link
+            to="/declaracion-accesibilidad"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Declaración de accesibilidad (abre en una pestaña nueva)"
+            className="ml-auto hidden shrink-0 rounded px-1.5 py-1 text-xs text-blue-300 underline-offset-4 hover:text-white hover:underline sm:inline-flex"
+          >
+            Accesibilidad
+          </Link>
+          <span className="ml-auto shrink-0 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1 text-[10px] text-blue-200 sm:ml-0 md:text-xs">
             <span className="hidden text-slate-300 md:inline">Rol: </span>
             <span className="md:hidden" aria-hidden="true">{owner ? "Anf." : "Inv."}</span>
             <span className="sr-only md:not-sr-only">{owner ? "Anfitrión" : "Invitado"}</span>
@@ -1550,7 +1575,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         </div>
       </header>
 
-      <div className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,30%)]" : ""}`}>
+      <div id="contenido-sala" tabIndex={-1} className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,30%)]" : ""}`}>
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className={`sala-video-layout flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
             <div className="hidden min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-2 text-xs text-slate-300 md:flex">
@@ -1848,7 +1873,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               ref={scrollRef}
               onScroll={handleScroll}
               className="sala-scrollbar-hidden relative min-h-0 flex-1 overflow-y-auto px-3 py-3"
-              aria-live="polite"
             >
               {hasMore && (
                 <div className="mb-3 text-center">
@@ -1959,7 +1983,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 </svg>
               </Button>
             </div>
-            <div className="mt-1 flex items-center justify-between px-1 text-[10px] text-slate-500">
+            <div className="mt-1 flex items-center justify-between px-1 text-[10px] text-slate-300">
               <span>Presiona Enter para enviar</span>
               <span className={connectionTone}>
                 ● {connectionLabel}
