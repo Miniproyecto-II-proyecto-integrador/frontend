@@ -41,15 +41,6 @@ export default function Inicio() {
         </Link>
       </div>
 
-      <p className="mt-8 text-xs text-slate-300">
-        <Link
-          to="/declaracion-accesibilidad"
-          className="text-blue-300 underline underline-offset-4 transition-colors hover:text-white"
-        >
-          Declaración de accesibilidad
-        </Link>
-      </p>
-
     </section>
   );
 }
