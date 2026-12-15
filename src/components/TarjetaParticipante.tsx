@@ -101,11 +101,11 @@ export default function TarjetaParticipante({
           />
         )}
         {!visible && <div className="flex flex-col items-center gap-2 px-1 text-center">
-          {avatar ? <Avatar value={avatar} className="size-10 border-2 border-white/10 sm:size-14" /> : (
-            <span aria-hidden="true" className={`grid size-10 place-items-center rounded-full border-2 border-white/10 text-sm font-bold text-white sm:size-14 ${local ? "bg-blue-600" : "bg-violet-700"}`}>{iniciales}</span>
+          {avatar ? <Avatar value={avatar} className="size-12 border-2 border-white/10 sm:size-16" /> : (
+            <span aria-hidden="true" className={`grid size-12 place-items-center rounded-full border-2 border-white/10 text-sm font-bold text-white sm:size-16 ${local ? "bg-blue-600" : "bg-violet-700"}`}>{iniciales}</span>
           )}
-          {!estado && <span className="rounded-full bg-[#051424] px-2 py-0.5 text-xs text-slate-300">
-            {camaraPausada ? "Cámara pausada" : compartiendoPantalla ? "Presentando pantalla" : "Sin transmisión de video"}
+          {!estado && (camaraPausada || compartiendoPantalla) && <span className="rounded-full bg-[#051424] px-2 py-0.5 text-xs text-slate-300">
+            {camaraPausada ? "Cámara pausada" : "Presentando pantalla"}
           </span>}
         </div>}
         {estado && <div role="status" className="absolute inset-x-1 bottom-1 flex flex-wrap items-center justify-center gap-x-2 rounded-md bg-[#051424]/95 p-1 text-center text-xs text-slate-200">
@@ -127,9 +127,8 @@ export default function TarjetaParticipante({
           <span role="img" aria-label={estadoCamara} title={estadoCamara} className={`rounded border px-1 ${camara ? "border-emerald-600/60 bg-emerald-950 text-emerald-300" : "border-[#26384b] text-slate-400"}`}>
             <IconoSalaUX nombre={camara ? "videocam" : "videocam_off"} />
           </span>
-          <span role="img" aria-label={estadoMicrofono} title={estadoMicrofono} className={`inline-flex items-center gap-1 rounded border px-1 ${microfono ? "border-emerald-600/60 bg-emerald-950 text-emerald-300" : microfono === false ? "border-red-500/40 bg-red-950/50 text-red-300" : "border-[#26384b] text-slate-400"}`}>
+          <span role="img" aria-label={estadoMicrofono} title={estadoMicrofono} className={`rounded border px-1 ${microfono ? "border-emerald-600/60 bg-emerald-950 text-emerald-300" : microfono === false ? "border-red-500/40 bg-red-950/50 text-red-300" : "border-[#26384b] text-slate-400"}`}>
             <IconoSalaUX nombre={microfono ? "mic" : "mic_off"} />
-            <span aria-hidden="true" className="hidden text-[10px] lg:inline">{microfono === null ? "Sin informar" : microfono ? "Voz" : "Silencio"}</span>
           </span>
         </div>
       </div>
