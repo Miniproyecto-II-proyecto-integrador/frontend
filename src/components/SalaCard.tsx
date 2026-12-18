@@ -28,6 +28,11 @@ export default function SalaCard({
 
   useEffect(() => {
     if (!menuAbierto) return;
+    const items = () =>
+      Array.from(
+        menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [],
+      );
+    window.requestAnimationFrame(() => items()[0]?.focus());
     function alHacerClicFuera(event: PointerEvent) {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setMenuAbierto(false);
@@ -37,6 +42,23 @@ export default function SalaCard({
       if (event.key === "Escape") {
         setMenuAbierto(false);
         botonMenuRef.current?.focus();
+        return;
+      }
+      const lista = items();
+      if (!lista.length) return;
+      const actual = lista.indexOf(document.activeElement as HTMLButtonElement);
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        lista[(actual + 1) % lista.length]?.focus();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        lista[(actual - 1 + lista.length) % lista.length]?.focus();
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        lista[0]?.focus();
+      } else if (event.key === "End") {
+        event.preventDefault();
+        lista[lista.length - 1]?.focus();
       }
     }
     document.addEventListener("pointerdown", alHacerClicFuera);

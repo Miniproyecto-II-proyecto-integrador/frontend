@@ -339,10 +339,12 @@ export default function Panel() {
     setErrorEdicion("");
     if (!limpio) {
       setErrorEdicion("Escribe un nombre para la sala.");
+      document.getElementById("panel-editar-sala-nombre")?.focus();
       return;
     }
     if (limpio.length > 50) {
       setErrorEdicion("El nombre no puede superar 50 caracteres.");
+      document.getElementById("panel-editar-sala-nombre")?.focus();
       return;
     }
     setGuardandoEdicion(true);
