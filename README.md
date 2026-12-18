@@ -70,6 +70,37 @@ docker-compose up --build
 
 ---
 
+## Foto de perfil
+
+La carga acepta JPG, PNG y WebP de hasta 5 MB. Se envía directamente del
+navegador a Firebase Storage bajo `avatars/{uid}/{operationId}.{ext}`; el perfil
+solo recibe la URL mediante `PATCH /api/users/me` con el token de Firebase.
+Configura `VITE_FIREBASE_STORAGE_BUCKET` con el nombre del bucket (por ejemplo,
+`<project-id>.firebasestorage.app`), junto con las demás variables de Firebase
+en `.env` y en Vercel. Despliega [storage.rules](storage.rules) en el proyecto
+correspondiente antes de habilitar la función:
+
+```bash
+firebase deploy --only storage --project <firebase-project-id>
+```
+
+Las reglas restringen el acceso por Storage SDK al propietario, permiten crear
+archivos propios con tipo y tamaño validados y prohíben sobrescribirlos. Las
+imágenes se muestran mediante sus URLs de descarga con token; la eliminación
+requiere autenticación del propietario y metadatos de UID coincidentes.
+
+El historial ya devuelve `senderAvatar` y el cliente lo muestra junto con el
+avatar de los mensajes nuevos. El contrato realtime disponible en este frontend
+no incluye un evento autenticado para avisar que cambió el avatar de una persona conectada. Para
+actualizar en vivo las listas de participantes, conexiones WebRTC y mensajes ya
+cargados de otros usuarios, hace falta que backend/API publique un evento
+Socket.IO limitado a las salas activas del usuario, derivando el UID de la
+sesión autenticada y propagando solo `{ uid, avatar }` obtenido del perfil. El
+frontend no consulta perfiles privados ni transmite correo u otros datos; hasta
+que exista ese evento, los demás participantes verán el avatar nuevo al volver
+a entrar o recibir datos actualizados del backend. El avatar propio se actualiza
+sin recargar la página.
+
 ## Integracion realtime de salas
 
 El frontend consume `room:deleted` con el payload `{ roomId }` y `room:joined` con

@@ -48,7 +48,6 @@ export default function TarjetaParticipante({
     ? "cámara pausada mientras presenta"
     : camara === null ? "cámara sin informar" : camara ? "cámara encendida" : "cámara apagada";
   const estadoMicrofono = microfono === null ? "micrófono sin informar" : microfono ? hablando ? "micrófono encendido, hablando" : "micrófono encendido" : "micrófono apagado";
-  const iniciales = nombreVisible.split(/\s+/).filter((parte) => !parte.startsWith("(")).slice(0, 2).map((parte) => Array.from(parte)[0]).join("").toLocaleUpperCase("es-CO");
 
   useEffect(() => {
     const video = videoRef.current;
@@ -107,9 +106,7 @@ export default function TarjetaParticipante({
           />
         )}
         {!visible && <div className="flex flex-col items-center gap-2 px-1 text-center">
-          {avatar ? <Avatar value={avatar} className="size-12 border-2 border-white/10 sm:size-16" /> : (
-            <span aria-hidden="true" className={`grid size-12 place-items-center rounded-full border-2 border-white/10 text-sm font-bold text-white sm:size-16 ${local ? "bg-blue-600" : "bg-violet-700"}`}>{iniciales}</span>
-          )}
+          <Avatar value={avatar?.trim() || "avatar-1"} className="size-12 border-2 border-white/10 sm:size-16" />
           {!estado && (camaraPausada || compartiendoPantalla) && <span className="rounded-full bg-[#051424] px-2 py-0.5 text-xs text-slate-300">
             {camaraPausada ? "Cámara pausada" : "Presentando pantalla"}
           </span>}

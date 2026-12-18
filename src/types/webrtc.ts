@@ -45,12 +45,17 @@ type EventosServidor = {
   "presence:update": (payload: Sala & UsuarioPresente & { status: "online" | "offline" }) => void;
   "presence:count": (payload: Sala & { count: number }) => void;
   "message:new": (payload: MensajeSala) => void;
+  "avatar:updated": (payload: { uid: string; avatar: string }) => void;
 };
 
 type EventosCliente = {
   "room:join": (payload: Sala) => void;
   "room:leave": (payload: Sala) => void;
   "message:send": (payload: Sala & { content: string }) => void;
+  "avatar:update": (
+    payload: { avatar: string },
+    ack?: (respuesta: RespuestaAck) => void,
+  ) => void;
   "webrtc:signal": (payload: Sala & { targetId: string; signal: SenalWebRTC }) => void;
   "media:state": (
     payload: Sala & EstadoMedios<boolean>,

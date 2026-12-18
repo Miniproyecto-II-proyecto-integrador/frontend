@@ -9,5 +9,7 @@ const config = {
 };
 
 export const firebaseConfigured = Object.values(config).every(Boolean);
-export const auth = firebaseConfigured ? getAuth(initializeApp(config)) : null;
+export const firebaseApp = firebaseConfigured ? initializeApp(config) : null;
+export const auth = firebaseApp ? getAuth(firebaseApp) : null;
+export const firebaseStorageBucket = import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '';
 export const googleProvider = new GoogleAuthProvider();

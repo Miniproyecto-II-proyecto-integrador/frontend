@@ -32,6 +32,12 @@ import {
 import { ERRORES_MULTIMEDIA, useWebRTC } from "../hooks/useWebRTC";
 import type { PresentadorPantalla, SocketSala } from "../types/webrtc";
 import {
+  resolveAvatar,
+  subscribeToAvatarUpdates,
+  updateMessageAvatars,
+  updateUserAvatars,
+} from "../utils/avatarUpdates";
+import {
   eliminarSalaReciente,
   guardarSalaReciente,
 } from "../utils/salasRecientes";
@@ -350,6 +356,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     setErrorMultimedia,
     vincularWebRTC,
     reintentarPar,
+    actualizarAvatarPar,
     reemplazarPistaVideo,
     restaurarPistaVideo,
   } = useWebRTC(pistaAudioLocal, videoLocal?.getVideoTracks()[0] ?? null);
@@ -454,6 +461,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const [messages, setMessages] = useState<MensajeUI[]>(
     preview ? MENSAJES_PREVIEW : [],
   );
+  const [avatarOverrideState, setAvatarOverrideState] = useState<{
+    roomId: string;
+    values: Map<string, string>;
+  }>(() => ({ roomId: id, values: new Map() }));
+  const avatarOverrides =
+    avatarOverrideState.roomId === id
+      ? avatarOverrideState.values
+      : new Map<string, string>();
+  const avatarOverridesRef = useRef(avatarOverrideState);
   const [historyState, setHistoryState] = useState<
     "cargando" | "listo" | "error"
   >(preview ? "listo" : "cargando");
@@ -931,6 +947,33 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     return [...existing, ...incoming.filter((message) => !ids.has(message.id))];
   }
 
+  function guardarAvatarOverrides(updates: Map<string, string>) {
+    const next = { roomId: id, values: updates };
+    avatarOverridesRef.current = next;
+    setAvatarOverrideState(next);
+  }
+
+  function actualizarCacheAvatar(uid: string, avatar: string) {
+    const current =
+      avatarOverridesRef.current.roomId === id
+        ? avatarOverridesRef.current.values
+        : new Map<string, string>();
+    guardarAvatarOverrides(new Map(current).set(uid, avatar));
+  }
+
+  function aplicarAvatarOverrides(messages: MensajeUI[]) {
+    const updates =
+      avatarOverridesRef.current.roomId === id
+        ? avatarOverridesRef.current.values
+        : new Map<string, string>();
+    return messages.map((message) => {
+      const avatar = message.senderUid
+        ? updates.get(message.senderUid)
+        : undefined;
+      return avatar ? { ...message, senderAvatar: avatar } : message;
+    });
+  }
+
   function salirPorSalaEliminada() {
     if (leavingRoomRef.current) return;
     leavingRoomRef.current = true;
@@ -954,7 +997,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       if (historialPendienteRef.current !== recibidosDuranteConsulta) return;
       setMessages((current) =>
         mergeUnique(
-          result.messages,
+          aplicarAvatarOverrides(result.messages),
           current.filter(
             (message) =>
               message.temporal || recibidosDuranteConsulta.has(message.id),
@@ -999,10 +1042,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
   useEffect(() => {
     if (!id || preview || !user || salio) return;
+    const authenticatedUid = user.uid;
     leavingRoomRef.current = false;
     const controlSolicitudPantalla = solicitudPantallaRef.current;
     let active = true;
     let liberarWebRTC: (() => void) | undefined;
+    let liberarAvatarUpdates: (() => void) | undefined;
     let reintento: number | undefined;
     let tiempoConexion: number | undefined;
     let tiempoIngreso: number | undefined;
@@ -1088,6 +1133,35 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       let renovando = false;
       let renovacionIntentada = false;
       let demoraReintento = 1000;
+
+      liberarAvatarUpdates = subscribeToAvatarUpdates(async (update) => {
+        if (update.uid !== authenticatedUid) {
+          return {
+            ok: false,
+            code: "UID_MISMATCH",
+            message: "La identidad del avatar no coincide con la sesión.",
+          };
+        }
+        if (!active || !socket.connected || !admisionActual) {
+          return {
+            ok: false,
+            code: "SOCKET_NOT_READY",
+            message: "No hay una sala conectada para notificar el avatar.",
+          };
+        }
+        try {
+          return await socket
+            .timeout(5000)
+            .emitWithAck("avatar:update", { avatar: update.avatar });
+        } catch {
+          return {
+            ok: false,
+            code: "AVATAR_UPDATE_TIMEOUT",
+            message:
+              "El perfil se guardó, pero el servidor no confirmó la sincronización. Se recuperará al reconectar.",
+          };
+        }
+      });
 
       function cancelarReintento() {
         window.clearTimeout(reintento);
@@ -1293,6 +1367,16 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             online: true,
           })),
         );
+        guardarAvatarOverrides(
+          new Map(
+            payload.onlineUsers.flatMap((participant) =>
+              participant.avatar
+                ? [[participant.uid, participant.avatar] as const]
+                : [],
+            ),
+          ),
+        );
+        setMessages((current) => aplicarAvatarOverrides(current));
         participantJoinPendingRef.current = false;
         setParticipantsError("");
         setParticipantsState("listo");
@@ -1405,23 +1489,50 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         salirPorSalaEliminada();
       });
 
+      socket.on("avatar:updated", (payload) => {
+        if (
+          typeof payload.uid !== "string" ||
+          payload.uid.length === 0 ||
+          typeof payload.avatar !== "string" ||
+          payload.avatar.length === 0 ||
+          payload.avatar.length > 2048
+        ) {
+          return;
+        }
+        const update = { uid: payload.uid, avatar: payload.avatar };
+        actualizarCacheAvatar(update.uid, update.avatar);
+        setMessages((current) => updateMessageAvatars(current, update));
+        setParticipants((current) => updateUserAvatars(current, update));
+        actualizarAvatarPar(update.uid, update.avatar);
+      });
+
       socket.on("message:new", (message: MensajeSala) => {
         if (message.roomId !== id) return;
         historialPendienteRef.current?.add(message.id);
+        const messageActualizado = message.senderUid
+          ? {
+              ...message,
+              senderAvatar:
+                (avatarOverridesRef.current.roomId === id
+                  ? avatarOverridesRef.current.values.get(message.senderUid)
+                  : undefined) ||
+                message.senderAvatar,
+            }
+          : message;
         setMessages((current) => {
           const persistedIndex = current.findIndex(
             (item) =>
               item.temporal &&
               item.estado === "enviando" &&
-              item.senderUid === message.senderUid &&
-              item.content === message.content,
+              item.senderUid === messageActualizado.senderUid &&
+              item.content === messageActualizado.content,
           );
           const reconciled =
             persistedIndex >= 0
               ? current.map((item, index) =>
-                  index === persistedIndex ? message : item,
+                  index === persistedIndex ? messageActualizado : item,
                 )
-              : mergeUnique(current, [message]);
+              : mergeUnique(current, [messageActualizado]);
           return reconciled;
         });
         setSending(false);
@@ -1442,6 +1553,16 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           status: "online" | "offline";
         }) => {
           if (payload.roomId !== id) return;
+          const avatar = payload.avatar;
+          if (payload.status === "online" && avatar) {
+            actualizarCacheAvatar(payload.uid, avatar);
+            setMessages((current) =>
+              updateMessageAvatars(current, {
+                uid: payload.uid,
+                avatar,
+              }),
+            );
+          }
           if (
             admisionActual &&
             !leavingRoomRef.current &&
@@ -1516,6 +1637,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       reintentarIngresoRef.current = null;
       participantJoinPendingRef.current = false;
       liberarWebRTC?.();
+      liberarAvatarUpdates?.();
       const socket = socketRef.current;
       if (socket) {
         if (socket.connected) socket.emit("room:leave", { roomId: id });
@@ -1545,7 +1667,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     const oldHeight = container?.scrollHeight ?? 0;
     try {
       const result = await getRoomMessages(id, 50, nextCursor);
-      setMessages((current) => mergeUnique(result.messages, current));
+      setMessages((current) =>
+        mergeUnique(aplicarAvatarOverrides(result.messages), current),
+      );
       setNextCursor(result.nextCursor);
       setHasMore(result.hasMore);
       window.requestAnimationFrame(() => {
@@ -1790,7 +1914,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     perfilLocal?.username ||
     user?.displayName ||
     (preview ? PARTICIPANTES_PREVIEW[0].displayName : "Tú");
-  const avatarLocal = perfilLocal?.avatar || user?.photoURL;
+  const avatarLocal = user?.uid
+    ? resolveAvatar(user.uid, avatarOverrides, perfilLocal?.avatar || user.photoURL)
+    : perfilLocal?.avatar || user?.photoURL;
   const medios = { camara, microfono };
   const solicitandoMedios = DISPOSITIVOS.some(
     (dispositivo) => medios[dispositivo].estado === "solicitando",
@@ -1911,7 +2037,11 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               otraConexion ? `${nombreLocal} (otra conexión)` : par.displayName
             }
             avatar={
-              (otraConexion ? avatarLocal : undefined) || par.avatar?.trim()
+              resolveAvatar(
+                par.uid,
+                avatarOverrides,
+                otraConexion ? avatarLocal : par.avatar,
+              )
             }
             stream={par.stream}
             camara={par.cameraEnabled}
@@ -2873,9 +3003,13 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                               const avatarAutor =
                                 message.senderUid === null
                                   ? null
-                                  : (message.senderUid === user?.uid
-                                      ? avatarLocal
-                                      : null) || message.senderAvatar?.trim();
+                                  : resolveAvatar(
+                                      message.senderUid,
+                                      avatarOverrides,
+                                      message.senderUid === user?.uid
+                                        ? avatarLocal || message.senderAvatar
+                                        : message.senderAvatar,
+                                    );
                               const fecha = new Date(message.createdAt);
                               const fechaAnterior =
                                 index > 0
@@ -3146,10 +3280,13 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                         : participant.displayName || "Usuario";
                       const avatar = yo
                         ? avatarLocal
-                        : participant.avatar?.trim() ||
-                          conexiones
-                            .find((par) => par.avatar?.trim())
-                            ?.avatar?.trim();
+                        : resolveAvatar(
+                            participant.uid,
+                            avatarOverrides,
+                            participant.avatar ||
+                              conexiones.find((par) => par.avatar?.trim())
+                                ?.avatar,
+                          );
                       return (
                         <li
                           key={participant.uid}

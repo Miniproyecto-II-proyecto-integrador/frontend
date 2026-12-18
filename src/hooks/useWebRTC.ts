@@ -343,6 +343,15 @@ function gestionarLlamada(
     par.identidad = { ...par.identidad, cameraEnabled, microphoneEnabled };
     if (admitido) mostrar();
   };
+  const alActualizarAvatar = ({ uid, avatar }: { uid: string; avatar: string }) => {
+    let actualizado = false;
+    for (const par of pares.values()) {
+      if (par.identidad.uid !== uid) continue;
+      par.identidad = { ...par.identidad, avatar };
+      actualizado = true;
+    }
+    if (admitido && actualizado) mostrar();
+  };
   const alConfirmarIngreso = (payload: { roomId: string }) => {
     if (payload.roomId !== roomId || ingresoConfirmado) return;
     ingresoConfirmado = true;
@@ -359,6 +368,7 @@ function gestionarLlamada(
   socket.on("webrtc:signal-error", alErrorSenal);
   socket.on("webrtc:signal", alRecibirSenal);
   socket.on("media:state", alCambiarMedios);
+  socket.on("avatar:updated", alActualizarAvatar);
   socket.on("room:joined", alConfirmarIngreso);
   socket.on("room:left", alCerrarSala);
   socket.on("room:deleted", alCerrarSala);
@@ -379,6 +389,9 @@ function gestionarLlamada(
         const pc = par.pc;
         if (pc) encolar(par, () => adjuntarPistas(par, pc));
       }
+    },
+    actualizarAvatar(uid: string, avatar: string) {
+      alActualizarAvatar({ uid, avatar });
     },
     reemplazarPistaVideo(pista: MediaStreamTrack | null) {
       pistaVideoReemplazo = pista;
@@ -426,6 +439,7 @@ function gestionarLlamada(
       socket.off("webrtc:signal-error", alErrorSenal);
       socket.off("webrtc:signal", alRecibirSenal);
       socket.off("media:state", alCambiarMedios);
+      socket.off("avatar:updated", alActualizarAvatar);
       socket.off("room:joined", alConfirmarIngreso);
       socket.off("room:left", alCerrarSala);
       socket.off("room:deleted", alCerrarSala);
@@ -472,6 +486,8 @@ export function useWebRTC(audio: MediaStreamTrack | null, video: MediaStreamTrac
     setErrorMultimedia,
     vincularWebRTC,
     reintentarPar,
+    actualizarAvatarPar: (uid: string, avatar: string) =>
+      sesion.current?.actualizarAvatar(uid, avatar),
     reemplazarPistaVideo: (pista: MediaStreamTrack | null) =>
       sesion.current?.reemplazarPistaVideo(pista) ?? Promise.resolve(),
     restaurarPistaVideo: () =>
