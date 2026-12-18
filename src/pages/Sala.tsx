@@ -37,6 +37,7 @@ type MensajeUI = MensajeSala & {
 type Participante = {
   uid: string;
   displayName: string;
+  avatar?: string | null;
   online: boolean;
 };
 
@@ -1064,7 +1065,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         }
       });
 
-      socket.on("presence:update", (payload: { roomId: string; uid: string; displayName: string; status: "online" | "offline" }) => {
+      socket.on("presence:update", (payload: { roomId: string; uid: string; displayName: string; avatar?: string | null; status: "online" | "offline" }) => {
         if (payload.roomId !== id) return;
         if (admisionActual && !leavingRoomRef.current && payload.uid !== user?.uid) {
           const entro = payload.status === "online";
@@ -1079,8 +1080,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           if (payload.status === "online") {
             const exists = current.some((participant) => participant.uid === payload.uid);
             return exists
-              ? current.map((participant) => participant.uid === payload.uid ? { ...participant, displayName: payload.displayName, online: true } : participant)
-              : [...current, { uid: payload.uid, displayName: payload.displayName, online: true }];
+              ? current.map((participant) => participant.uid === payload.uid
+                ? { ...participant, displayName: payload.displayName, avatar: payload.avatar ?? participant.avatar, online: true }
+                : participant)
+              : [...current, { uid: payload.uid, displayName: payload.displayName, avatar: payload.avatar, online: true }];
           }
           return current.filter((participant) => participant.uid !== payload.uid);
         });
@@ -2049,15 +2052,16 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                     const camaraEnLinea = agruparEstado(camaras);
                     const microfonoEnLinea = agruparEstado(microfonos);
                     const nombre = yo ? nombreLocal : participant.displayName || "Usuario";
+                    const avatar = yo
+                      ? avatarLocal
+                      : participant.avatar?.trim() || conexiones.find((par) => par.avatar?.trim())?.avatar?.trim();
                     return (
                     <li key={participant.uid} className="flex items-center gap-3 rounded-lg border border-[#1c2b3c] bg-[#111c2f] p-3">
-                      <div
-                        aria-hidden="true"
-                        style={{ backgroundColor: colorParticipante(participant) }}
-                        className="flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
-                      >
-                        {inicialParticipante(nombre)}
-                      </div>
+                      {avatar
+                        ? <Avatar value={avatar} className="size-9 shrink-0 border border-white/10" />
+                        : <div aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
+                          {inicialParticipante(nombre)}
+                        </div>}
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-white">
                           {yo && nombre !== "Tú" ? `${nombre} (Tú)` : nombre}
