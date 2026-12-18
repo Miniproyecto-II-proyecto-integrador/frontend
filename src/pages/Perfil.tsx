@@ -112,6 +112,7 @@ export default function Perfil() {
 
   const [foto, setFoto] = useState<Foto | null>(null);
   const [fotoError, setFotoError] = useState("");
+  const [fotoAnuncio, setFotoAnuncio] = useState("");
   const inputFoto = useRef<HTMLInputElement>(null);
   const urlsCreadas = useRef<string[]>([]);
 
@@ -182,6 +183,7 @@ export default function Perfil() {
     urlsCreadas.current.push(url);
     if (foto) URL.revokeObjectURL(foto.url);
     setFoto({ file, url });
+    setFotoAnuncio(`Foto seleccionada: ${file.name}`);
     setFotoError("");
   }
 
@@ -189,6 +191,7 @@ export default function Perfil() {
     setFotoError("");
     if (foto) descartarFoto();
     else if (esFoto(form.avatar)) change("avatar", "avatar-1");
+    setFotoAnuncio("Foto de perfil quitada.");
     enfocar("perfil-subir-foto");
   }
 
@@ -202,6 +205,7 @@ export default function Perfil() {
     setAvatarSyncWarning("");
     setFoto(null);
     setFotoError("");
+    setFotoAnuncio("");
     setEditing(true);
     enfocar("perfil-nombres");
   }
@@ -353,6 +357,9 @@ export default function Perfil() {
 
   const fotoActual = esFoto(form.avatar) ? form.avatar : null;
   const vistaPrevia = foto?.url ?? fotoActual;
+  const primerError = (
+    ["nombres", "apellidos", "username", "correo"] as const
+  ).find((campo) => Boolean(errors[campo]));
 
   return (
     <section className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
@@ -400,17 +407,21 @@ export default function Perfil() {
 
         {loadState === "listo" && profile && (
           <>
-            {saved && !editing && (
-              <StatusMessage type="success">
-                {savedMessage}
-                {cleanupWarning && (
-                  <> La foto anterior no se pudo eliminar; tu avatar nuevo ya está guardado.</>
-                )}
-              </StatusMessage>
-            )}
-            {avatarSyncWarning && !editing && (
-              <StatusMessage type="error">{avatarSyncWarning}</StatusMessage>
-            )}
+            <div role="status" aria-live="polite" aria-atomic="true">
+              {saved && !editing && (
+                <StatusMessage type="success" live={false}>
+                  {savedMessage}
+                  {cleanupWarning && (
+                    <> La foto anterior no se pudo eliminar; tu avatar nuevo ya está guardado.</>
+                  )}
+                </StatusMessage>
+              )}
+            </div>
+            <div role="alert" aria-live="assertive" aria-atomic="true">
+              {avatarSyncWarning && !editing && (
+                <StatusMessage type="error" live={false}>{avatarSyncWarning}</StatusMessage>
+              )}
+            </div>
 
             <div className="rounded-lg border border-[#1c2b3c] bg-[#0d1c2d] p-6 sm:p-8">
               {!editing ? (
@@ -446,15 +457,13 @@ export default function Perfil() {
                   )}
 
                   <div className="grid gap-5 sm:grid-cols-2">
-                    <fieldset disabled={saving} className="min-w-0 space-y-4">
-                      <div className="gap-3">
-                        <legend className="text-sm font-medium text-slate-300">
-                          Avatar de perfil
-                        </legend>
-                        <p className="text-xs text-slate-400">
-                          Elige un Avatar predeterminado o sube tu propia foto.
-                        </p>
-                      </div>
+                    <fieldset disabled={saving} className="min-w-0 space-y-3">
+                      <legend className="text-sm font-medium text-slate-300">
+                        Avatar de perfil
+                      </legend>
+                      <p className="text-xs text-slate-400">
+                        Elige un avatar predeterminado o sube tu propia foto.
+                      </p>
 
                       <div className="flex flex-wrap gap-2">
                         {avatarOptions.map((avatar) => (
@@ -527,28 +536,33 @@ export default function Perfil() {
                               Foto seleccionada: {foto.file.name}
                             </p>
                           )}
-                          {fotoError && (
-                            <p
-                              role="alert"
-                              className="text-xs font-medium text-red-300"
-                            >
-                              {fotoError}
-                            </p>
-                          )}
+                          <div role="alert" aria-live="assertive" aria-atomic="true">
+                            {fotoError && (
+                              <p className="text-xs font-medium text-red-300">
+                                {fotoError}
+                              </p>
+                            )}
+                          </div>
                           {uploadingPhoto && (
                             <p role="status" className="text-xs text-blue-200">
                               <Spinner className="mr-2 inline-flex size-3" />
                               Subiendo y guardando foto…
                             </p>
                           )}
-                          <span role="status" className="sr-only">
-                            {foto ? `Foto seleccionada: ${foto.file.name}` : ""}
+                          <span
+                            role="status"
+                            aria-live="polite"
+                            aria-atomic="true"
+                            className="sr-only"
+                          >
+                            {fotoAnuncio}
                           </span>
                         </div>
                         <input
                           ref={inputFoto}
                           type="file"
                           accept={AVATAR_MIME_TYPES.join(",")}
+                          aria-hidden="true"
                           className="hidden"
                           tabIndex={-1}
                           disabled={saving}
@@ -566,6 +580,7 @@ export default function Perfil() {
                       value={form.nombres}
                       onChange={(e) => change("nombres", e.target.value)}
                       error={errors.nombres}
+                      announceError={primerError === "nombres"}
                       disabled={saving}
                     />
                     <TextField
@@ -575,6 +590,7 @@ export default function Perfil() {
                       value={form.apellidos}
                       onChange={(e) => change("apellidos", e.target.value)}
                       error={errors.apellidos}
+                      announceError={primerError === "apellidos"}
                       disabled={saving}
                     />
                   </div>
@@ -588,6 +604,7 @@ export default function Perfil() {
                       value={form.username}
                       onChange={(e) => change("username", e.target.value)}
                       error={errors.username}
+                      announceError={primerError === "username"}
                       disabled={saving}
                     />
                     <TextField
@@ -599,6 +616,7 @@ export default function Perfil() {
                       value={form.correo}
                       onChange={(e) => change("correo", e.target.value)}
                       error={errors.correo}
+                      announceError={primerError === "correo"}
                       disabled={saving}
                     />
                   </div>

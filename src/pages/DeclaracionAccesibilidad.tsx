@@ -17,7 +17,7 @@ export default function DeclaracionAccesibilidad() {
         <div className="mb-6">
           <Link
             to={destinoRegreso}
-            className="inline-flex items-center gap-1 text-sm font-medium text-blue-300 underline-offset-4 hover:text-white hover:underline"
+            className="inline-flex min-h-8 items-center gap-1 py-1 text-sm font-medium text-blue-300 underline-offset-4 hover:text-white hover:underline"
           >
             ← {etiquetaRegreso}
           </Link>

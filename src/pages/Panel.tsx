@@ -48,9 +48,20 @@ function Metrica({
       </div>
       <p className="flex flex-col">
         <span className="text-xl font-semibold tracking-tight text-white">
-          {valor}
+          {valor === "—" ? (
+            <>
+              <span aria-hidden="true">—</span>
+              <span className="sr-only">Sin dato</span>
+            </>
+          ) : (
+            valor
+          )}
+          <span className="sr-only">, </span>
         </span>
-        <span className="text-xs text-slate-300">{etiqueta}</span>
+        <span className="text-xs text-slate-300">
+          {etiqueta}
+          <span className="sr-only">. </span>
+        </span>
         <span className="text-xs text-slate-400">{detalle}</span>
       </p>
     </div>
@@ -526,7 +537,12 @@ export default function Panel() {
               (avisoPresencia ||
                 salas.some((sala) => sala.participantesConectados === null)) && (
                 <p
-                  role="status"
+                  role={
+                    avisoPresencia &&
+                    !avisoPresencia.startsWith("Sincronizando")
+                      ? "status"
+                      : undefined
+                  }
                   className="mb-4 text-sm text-slate-400"
                 >
                   {avisoPresencia || "Conectando con el servicio de presencia…"}
@@ -599,7 +615,11 @@ export default function Panel() {
         description="Actualiza el nombre de tu sala de estudio."
       >
         <form onSubmit={guardarEdicion} noValidate className="space-y-4">
-          {errorEdicion && <StatusMessage type="error">{errorEdicion}</StatusMessage>}
+          {errorEdicion &&
+            nombreEditado.trim().length > 0 &&
+            nombreEditado.trim().length <= 50 && (
+              <StatusMessage type="error">{errorEdicion}</StatusMessage>
+            )}
           <TextField
             id="panel-editar-sala-nombre"
             label="Nombre de la sala"
@@ -609,7 +629,12 @@ export default function Panel() {
               setNombreEditado(event.target.value);
               setErrorEdicion("");
             }}
-            error={errorEdicion && !nombreEditado.trim() ? errorEdicion : undefined}
+            error={
+              errorEdicion &&
+              (!nombreEditado.trim() || nombreEditado.trim().length > 50)
+                ? errorEdicion
+                : undefined
+            }
             disabled={guardandoEdicion}
             helpText={`Máximo 50 caracteres (${nombreEditado.trim().length}/50).`}
           />
@@ -666,6 +691,7 @@ export default function Panel() {
       <div
         role="status"
         aria-live="polite"
+        aria-atomic="true"
         className="pointer-events-none fixed bottom-4 right-4 z-50 max-w-sm"
       >
         {aviso && (

@@ -38,7 +38,11 @@ export default function Modal({
       if (!dialog.open) dialog.showModal();
     } else if (dialog.open) {
       dialog.close();
-      opener.current?.focus();
+      if (opener.current && opener.current.isConnected) {
+        opener.current.focus();
+      } else {
+        document.getElementById("contenido-principal")?.focus({ preventScroll: true });
+      }
     }
   }, [open]);
 
@@ -60,7 +64,6 @@ export default function Modal({
         <div
           className={`relative flex flex-col gap-4 rounded-lg border bg-[#0d1c2d] p-6 shadow-2xl ${tone === "danger" ? "border-red-500/40" : "border-[#1c2b3c]"}`}
         >
-          {showClose && <button type="button" aria-label="Cerrar diálogo" disabled={!dismissible} onClick={onClose} className="absolute right-2 top-2 grid size-11 place-items-center rounded-md text-lg text-slate-300 hover:bg-white/10">×</button>}
           <div className={`flex items-start gap-3 ${showClose ? "pr-8" : ""}`}>
             {titleIcon}
             <div>
@@ -75,6 +78,17 @@ export default function Modal({
             </div>
           </div>
           {children}
+          {showClose && (
+            <button
+              type="button"
+              aria-label="Cerrar diálogo"
+              disabled={!dismissible}
+              onClick={onClose}
+              className="absolute right-2 top-2 grid size-11 place-items-center rounded-md text-lg text-slate-300 hover:bg-white/10"
+            >
+              ×
+            </button>
+          )}
         </div>
       )}
     </dialog>

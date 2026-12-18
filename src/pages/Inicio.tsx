@@ -29,7 +29,7 @@ export default function Inicio() {
       <div className="flex flex-wrap items-center justify-center gap-4">
         <Link
           to="/registro"
-          className="inline-flex items-center justify-center rounded-xl bg-[#2563eb] px-7 py-3.5 text-sm md:text-base font-semibold text-white shadow-lg shadow-blue-600/20 transition-all hover:bg-blue-500 active:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-[#070b14]"
+          className="inline-flex items-center justify-center rounded-xl bg-[#2563eb] px-7 py-3.5 text-sm md:text-base font-semibold text-white shadow-lg shadow-blue-600/20 transition-all hover:bg-blue-500 active:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
         >
           Registrarse
         </Link>
