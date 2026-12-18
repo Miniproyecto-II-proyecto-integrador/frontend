@@ -1,6 +1,6 @@
 import { Outlet, Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Avatar from './Avatar';
 import Button from './Button';
 import Modal from './Modal';
@@ -43,6 +43,28 @@ export default function Layout() {
   const location = useLocation();
   const authPage = ['/ingreso', '/registro', '/nombre-de-usuario'].includes(location.pathname);
   const roomPage = location.pathname.startsWith('/salas/') || location.pathname === '/preview-sala';
+  const rutaAnteriorRef = useRef(location.pathname);
+  const anunciadorRutaRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (rutaAnteriorRef.current === location.pathname) return;
+    rutaAnteriorRef.current = location.pathname;
+    const timer = window.setTimeout(() => {
+      if (anunciadorRutaRef.current && document.title) {
+        anunciadorRutaRef.current.textContent = '';
+        window.requestAnimationFrame(() => {
+          if (anunciadorRutaRef.current) {
+            anunciadorRutaRef.current.textContent = document.title;
+          }
+        });
+      }
+      if (!document.querySelector('dialog[open]')) {
+        const principal = document.getElementById('contenido-principal');
+        principal?.focus({ preventScroll: true });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [location.pathname]);
   const username = profileSummary && user && profileSummary.uid === user.uid
     ? profileSummary.username
     : user?.displayName || user?.email?.split('@')[0] || 'Perfil';
@@ -69,6 +91,12 @@ export default function Layout() {
 
   return (
     <div className={`${roomPage ? 'h-[100dvh] min-h-0 overflow-hidden' : 'min-h-screen'} w-full bg-[#070b14] text-slate-200 flex flex-col font-sans`}>
+      <span
+        ref={anunciadorRutaRef}
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      />
       {!roomPage && (
         <a
           href="#contenido-principal"

@@ -257,8 +257,11 @@ function BotonMedioLocal({
       title={etiquetaBloqueada ? etiqueta : `${nombre} ${estadoTexto}`}
       aria-pressed={activo}
       aria-busy={solicitando}
-      disabled={solicitando || etiquetaBloqueada}
-      onClick={onClick}
+      aria-disabled={solicitando || undefined}
+      disabled={etiquetaBloqueada}
+      onClick={() => {
+        if (!solicitando) onClick();
+      }}
       className={`sala-control-principal min-h-14 min-w-0 !gap-1 !px-1 !py-1.5 !text-[11px] max-md:!flex-col md:!min-h-12 md:!px-3 md:!text-xs ${activo ? "!border-emerald-500/60 !bg-emerald-950/70 !text-emerald-50" : "!border-slate-500/50 !bg-slate-800 !text-white hover:!bg-slate-700"} ${etiquetaBloqueada ? "!bg-amber-950/50 !text-amber-100" : ""}`}
     >
       <span className="flex items-center justify-center gap-1">
@@ -853,10 +856,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     if (salio) return;
     const avisos: string[] = [];
     if (previoLocal && previoLocal.camara !== local.camara)
-      avisos.push(`Tu cámara está ${local.camara ? "encendida" : "apagada"}.`);
+      avisos.push(local.camara ? "Cámara activada." : "Cámara desactivada.");
     if (previoLocal && previoLocal.microfono !== local.microfono)
       avisos.push(
-        `Tu micrófono está ${local.microfono ? "encendido" : "apagado"}.`,
+        local.microfono ? "Micrófono activado." : "Micrófono desactivado.",
       );
     for (const par of anterior && conectado ? pares : []) {
       const previo = anterior?.find((item) => item.socketId === par.socketId);
