@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { useAuth } from "../auth/AuthContext";
+import { auth } from "../auth/firebase";
+import {
+  deletePreviousAvatar,
+  deleteUploadedAvatar,
+  uploadAvatar,
+} from "../auth/avatars";
 import { ApiError, getProfile, updateProfile } from "../auth/users";
 import type { Profile } from "../auth/users";
+import { AvatarSaveError, saveAvatar } from "../utils/avatarFlow";
+import { AVATAR_MIME_TYPES, validateAvatarFile } from "../utils/avatarPolicy";
 import Avatar from "../components/Avatar";
 import { avatarOptions } from "../components/avatarOptions";
 import Button from "../components/Button";
@@ -21,9 +29,6 @@ type Fields = {
 };
 type FieldErrors = Partial<Record<keyof Fields, string>>;
 type Foto = { file: File; url: string };
-
-const TIPOS_FOTO = ["image/jpeg", "image/png", "image/webp"];
-const MAX_FOTO_MB = 2;
 
 const esFoto = (valor: string) => /^(https:\/\/|blob:)/i.test(valor);
 const enfocar = (id: string) =>
@@ -79,7 +84,7 @@ function Dato({
 }
 
 export default function Perfil() {
-  const { setProfileSummary } = useAuth();
+  const { user, setProfileSummary } = useAuth();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loadState, setLoadState] = useState<"cargando" | "error" | "listo">(
     "cargando",
@@ -98,7 +103,10 @@ export default function Perfil() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [general, setGeneral] = useState("");
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [savedMessage, setSavedMessage] = useState("");
+  const [cleanupWarning, setCleanupWarning] = useState(false);
 
   const [foto, setFoto] = useState<Foto | null>(null);
   const [fotoError, setFotoError] = useState("");
@@ -163,16 +171,9 @@ export default function Perfil() {
     const file = event.target.files?.[0];
     event.target.value = ""; // permite volver a elegir el mismo archivo
     if (!file) return;
-    if (!TIPOS_FOTO.includes(file.type)) {
-      setFotoError(
-        "Ese archivo no es una imagen válida. Usa una foto JPG, PNG o WebP.",
-      );
-      return;
-    }
-    if (file.size > MAX_FOTO_MB * 1024 * 1024) {
-      setFotoError(
-        `La imagen pesa más de ${MAX_FOTO_MB} MB. Elige una más liviana.`,
-      );
+    const validationError = validateAvatarFile(file);
+    if (validationError) {
+      setFotoError(validationError);
       return;
     }
     const url = URL.createObjectURL(file);
@@ -195,6 +196,7 @@ export default function Perfil() {
     setErrors({});
     setGeneral("");
     setSaved(false);
+    setCleanupWarning(false);
     setFoto(null);
     setFotoError("");
     setEditing(true);
@@ -220,28 +222,73 @@ export default function Perfil() {
       enfocar(`perfil-${first}`);
       return;
     }
-    if (foto) {
-      setFotoError(
-        "La carga de fotos aún no está disponible. Elige un avatar predefinido.",
-      );
-      enfocar("perfil-subir-foto");
+    if (foto && !user?.uid) {
+      setFotoError("Tu sesión no es válida. Vuelve a iniciar sesión.");
       return;
     }
     setSaving(true);
+    setFotoError("");
+    let profileFieldsSaved = false;
     try {
       const actualizado = await updateProfile({
         nombres: form.nombres.trim(),
         apellidos: form.apellidos.trim(),
         username: form.username.trim(),
         email: form.correo.trim(),
-        avatar: form.avatar,
+        avatar: foto ? profile.avatar : form.avatar,
       });
       setProfile(actualizado);
       setProfileSummary(actualizado);
+      profileFieldsSaved = true;
+
+      let falloLimpiezaFotoAnterior = false;
+      if (foto && user?.uid) {
+        setUploadingPhoto(true);
+        const resultado = await saveAvatar(foto.file, user.uid, profile.avatar, {
+          currentUid: () => auth?.currentUser?.uid ?? null,
+          upload: uploadAvatar,
+          patchAvatar: (body) => updateProfile(body),
+          deleteUploaded: deleteUploadedAvatar,
+          deletePrevious: deletePreviousAvatar,
+        });
+        setProfile(resultado.profile);
+        setProfileSummary(resultado.profile);
+        falloLimpiezaFotoAnterior = resultado.previousAvatarCleanupFailed;
+      } else if (profile.avatar && profile.avatar !== actualizado.avatar) {
+        try {
+          await deletePreviousAvatar(profile.uid, profile.avatar);
+        } catch {
+          falloLimpiezaFotoAnterior = true;
+        }
+      }
+
+      if (foto) descartarFoto();
       setEditing(false);
       setSaved(true);
+      setSavedMessage(
+        foto
+          ? "La foto de perfil se actualizó correctamente."
+          : "Tu perfil se actualizó correctamente.",
+      );
+      setCleanupWarning(falloLimpiezaFotoAnterior);
       enfocar("perfil-editar");
     } catch (error) {
+      if (error instanceof AvatarSaveError || (foto && profileFieldsSaved)) {
+        const originalError = error instanceof AvatarSaveError
+          ? error.originalError
+          : error;
+        const mensaje = originalError instanceof ApiError
+          ? originalError.detail.mensaje
+          : originalError instanceof Error && originalError.message
+            ? originalError.message
+            : "No pudimos subir o guardar la foto. Comprueba tu conexión y la configuración de Firebase Storage.";
+        const avisoLimpieza = error instanceof AvatarSaveError && error.cleanupFailed
+          ? " La foto anterior se conserva, pero no se pudo confirmar la eliminación del archivo nuevo."
+          : "";
+        setFotoError(`${mensaje}${avisoLimpieza}`);
+        enfocar("perfil-subir-foto");
+        return;
+      }
       const correoEnUso =
         error instanceof ApiError &&
         error.detail.codigo === "CORREO_YA_REGISTRADO";
@@ -274,6 +321,7 @@ export default function Perfil() {
       }
     } finally {
       setSaving(false);
+      setUploadingPhoto(false);
     }
   }
 
@@ -333,7 +381,10 @@ export default function Perfil() {
           <>
             {saved && !editing && (
               <StatusMessage type="success">
-                Tu perfil se actualizó correctamente.
+                {savedMessage}
+                {cleanupWarning && (
+                  <> La foto anterior no se pudo eliminar; tu avatar nuevo ya está guardado.</>
+                )}
               </StatusMessage>
             )}
 
@@ -445,8 +496,7 @@ export default function Perfil() {
                             id="perfil-foto-ayuda"
                             className="text-xs text-slate-400"
                           >
-                            La carga de fotos aún no está disponible; usa uno
-                            de los avatares predefinidos.
+                            JPG, PNG o WebP, hasta 5 MB.
                           </p>
                           {foto && (
                             <p className="truncate text-xs text-emerald-300">
@@ -461,6 +511,12 @@ export default function Perfil() {
                               {fotoError}
                             </p>
                           )}
+                          {uploadingPhoto && (
+                            <p role="status" className="text-xs text-blue-200">
+                              <Spinner className="mr-2 inline-flex size-3" />
+                              Subiendo y guardando foto…
+                            </p>
+                          )}
                           <span role="status" className="sr-only">
                             {foto ? `Foto seleccionada: ${foto.file.name}` : ""}
                           </span>
@@ -468,7 +524,7 @@ export default function Perfil() {
                         <input
                           ref={inputFoto}
                           type="file"
-                          accept={TIPOS_FOTO.join(",")}
+                          accept={AVATAR_MIME_TYPES.join(",")}
                           className="hidden"
                           tabIndex={-1}
                           disabled={saving}

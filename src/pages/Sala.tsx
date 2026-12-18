@@ -35,6 +35,7 @@ type MensajeUI = MensajeSala & {
 type Participante = {
   uid: string;
   displayName: string;
+  avatar?: string | null;
   online: boolean;
 };
 
@@ -1012,7 +1013,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         if (!nearBottomRef.current) setNewMessages(true);
       });
 
-      socket.on("presence:update", (payload: { roomId: string; uid: string; displayName: string; status: "online" | "offline" }) => {
+      socket.on("presence:update", (payload: { roomId: string; uid: string; displayName: string; avatar?: string | null; status: "online" | "offline" }) => {
         if (payload.roomId !== id) return;
         if (admisionActual && !leavingRoomRef.current && payload.uid !== user?.uid) {
           const entro = payload.status === "online";
@@ -1027,8 +1028,18 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           if (payload.status === "online") {
             const exists = current.some((participant) => participant.uid === payload.uid);
             return exists
-              ? current.map((participant) => participant.uid === payload.uid ? { ...participant, displayName: payload.displayName, online: true } : participant)
-              : [...current, { uid: payload.uid, displayName: payload.displayName, online: true }];
+              ? current.map((participant) => participant.uid === payload.uid ? {
+                ...participant,
+                displayName: payload.displayName,
+                avatar: payload.avatar ?? participant.avatar,
+                online: true,
+              } : participant)
+              : [...current, {
+                uid: payload.uid,
+                displayName: payload.displayName,
+                avatar: payload.avatar,
+                online: true,
+              }];
           }
           return current.filter((participant) => participant.uid !== payload.uid);
         });
@@ -1817,7 +1828,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                     const own = ownMessage(message);
                     const avatarAutor = message.senderUid === null
                       ? null
-                      : (message.senderUid === user?.uid ? avatarLocal : null) || message.senderAvatar?.trim();
+                      : (message.senderUid === user?.uid ? avatarLocal : null) || message.senderAvatar?.trim() || "avatar-1";
                     return (
                       <article key={message.id} className={`flex items-start gap-2 ${own ? "flex-row-reverse" : ""}`} aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
                         {avatarAutor ? <Avatar value={avatarAutor} className="size-7 shrink-0" /> : (
@@ -1951,13 +1962,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                     const nombre = yo ? nombreLocal : participant.displayName || "Usuario";
                     return (
                     <li key={participant.uid} className="flex items-center gap-3 rounded-lg border border-[#1c2b3c] bg-[#111c2f] p-3">
-                      <div
-                        aria-hidden="true"
-                        style={{ backgroundColor: colorParticipante(participant) }}
-                        className="flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
-                      >
-                        {inicialParticipante(nombre)}
-                      </div>
+                      <Avatar
+                        value={yo ? avatarLocal : participant.avatar || "avatar-1"}
+                        className="size-9 shrink-0"
+                      />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-white">
                           {yo && nombre !== "Tú" ? `${nombre} (Tú)` : nombre}
