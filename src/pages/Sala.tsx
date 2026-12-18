@@ -25,6 +25,7 @@ import { IconoChat } from "../components/icons";
 import { useMediosLocales, type Dispositivo, type EstadoMedio } from "../hooks/useMediosLocales";
 import { ERRORES_MULTIMEDIA, useWebRTC } from "../hooks/useWebRTC";
 import type { PresentadorPantalla, SocketSala } from "../types/webrtc";
+import { eliminarSalaReciente, guardarSalaReciente } from "../utils/salasRecientes";
 import "./sala.css";
 
 type MensajeUI = MensajeSala & {
@@ -656,6 +657,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     historialPendienteRef.current = null;
     liberarTodos();
     socketRef.current?.disconnect();
+    if (user?.uid && id) eliminarSalaReciente(user.uid, id);
     setMessages([]);
     setDraft("");
     setSending(false);
@@ -948,6 +950,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         setInicioSesion((actual) => actual?.id === id ? actual : { id, desde });
         setRoomName(payload.roomName);
         setEditName(payload.roomName);
+        if (user?.uid) guardarSalaReciente(user.uid, { id: payload.roomId, nombre: payload.roomName });
         setConnection("conectado");
         setConnectionFailure(null);
         setRoomError("");
@@ -1005,6 +1008,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         if (payload.roomId !== id) return;
         setRoomName(payload.roomName);
         setEditName(payload.roomName);
+        if (user?.uid) guardarSalaReciente(user.uid, { id: payload.roomId, nombre: payload.roomName });
       });
 
       socket.on("room:error", (payload) => {
