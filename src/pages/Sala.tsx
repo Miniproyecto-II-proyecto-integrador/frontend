@@ -14,6 +14,7 @@ import {
 } from "../auth/rooms";
 import Avatar from "../components/Avatar";
 import Button from "../components/Button";
+import IndicadorActividadVoz from "../components/IndicadorActividadVoz";
 import IconoSalaUX from "../components/IconoSalaUX";
 import Modal from "../components/Modal";
 import Spinner from "../components/Spinner";
@@ -22,10 +23,18 @@ import TarjetaParticipante from "../components/TarjetaParticipante";
 import TextField from "../components/TextField";
 import VideoCompartido from "../components/VideoCompartido";
 import { IconoChat } from "../components/icons";
-import { useMediosLocales, type Dispositivo, type EstadoMedio } from "../hooks/useMediosLocales";
+import { useDeteccionVoz } from "../hooks/useDeteccionVoz";
+import {
+  useMediosLocales,
+  type Dispositivo,
+  type EstadoMedio,
+} from "../hooks/useMediosLocales";
 import { ERRORES_MULTIMEDIA, useWebRTC } from "../hooks/useWebRTC";
 import type { PresentadorPantalla, SocketSala } from "../types/webrtc";
-import { eliminarSalaReciente, guardarSalaReciente } from "../utils/salasRecientes";
+import {
+  eliminarSalaReciente,
+  guardarSalaReciente,
+} from "../utils/salasRecientes";
 import "./sala.css";
 
 type MensajeUI = MensajeSala & {
@@ -36,6 +45,7 @@ type MensajeUI = MensajeSala & {
 type Participante = {
   uid: string;
   displayName: string;
+  avatar?: string | null;
   online: boolean;
 };
 
@@ -71,12 +81,19 @@ function colorParticipante(participante: Participante) {
 }
 
 function inicialParticipante(nombre: string) {
-  return (nombre.trim() || "Usuario").split(/\s+/).slice(0, 2).map((palabra) => Array.from(palabra)[0]).join("").toLocaleUpperCase("es-CO");
+  return (nombre.trim() || "Usuario")
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((palabra) => Array.from(palabra)[0])
+    .join("")
+    .toLocaleUpperCase("es-CO");
 }
 
 function agruparEstado(estados: (boolean | null)[]) {
   if (estados.includes(true)) return true;
-  return estados.length > 0 && estados.every((estado) => estado === false) ? false : null;
+  return estados.length > 0 && estados.every((estado) => estado === false)
+    ? false
+    : null;
 }
 
 const DISPOSITIVOS = ["microfono", "camara"] as const;
@@ -100,18 +117,32 @@ function columnasPreferidas(cantidad: number) {
   return Math.ceil(Math.sqrt(cantidad));
 }
 
-function calcularDistribucionCuadricula(ancho: number, alto: number, cantidad: number, espacioX: number, espacioY: number): DistribucionCuadricula {
+function calcularDistribucionCuadricula(
+  ancho: number,
+  alto: number,
+  cantidad: number,
+  espacioX: number,
+  espacioY: number,
+): DistribucionCuadricula {
   const anchoMinimoTarjeta = ancho < 768 ? 140 : ANCHO_MINIMO_TARJETA;
-  const maxColumnas = Math.max(1, Math.min(cantidad, Math.floor((ancho + espacioX) / (anchoMinimoTarjeta + espacioX))));
+  const maxColumnas = Math.max(
+    1,
+    Math.min(
+      cantidad,
+      Math.floor((ancho + espacioX) / (anchoMinimoTarjeta + espacioX)),
+    ),
+  );
   const distribuciones: DistribucionCuadricula[] = [];
 
   for (let columnas = 1; columnas <= maxColumnas; columnas += 1) {
     const filas = Math.ceil(cantidad / columnas);
-    const anchoTarjeta = Math.floor(Math.min(
-      (ancho - espacioX * (columnas - 1)) / columnas,
-      ((alto - espacioY * (filas - 1)) / filas) * PROPORCION_TARJETA,
-      ANCHO_MAXIMO_TARJETA,
-    ));
+    const anchoTarjeta = Math.floor(
+      Math.min(
+        (ancho - espacioX * (columnas - 1)) / columnas,
+        ((alto - espacioY * (filas - 1)) / filas) * PROPORCION_TARJETA,
+        ANCHO_MAXIMO_TARJETA,
+      ),
+    );
     if (anchoTarjeta < anchoMinimoTarjeta) continue;
     distribuciones.push({
       columnas,
@@ -122,23 +153,31 @@ function calcularDistribucionCuadricula(ancho: number, alto: number, cantidad: n
   }
 
   if (distribuciones.length) {
-    const anchoMaximo = Math.max(...distribuciones.map((distribucion) => distribucion.ancho));
-    const cercanasAlMaximo = distribuciones.filter((distribucion) => distribucion.ancho >= anchoMaximo * 0.9);
+    const anchoMaximo = Math.max(
+      ...distribuciones.map((distribucion) => distribucion.ancho),
+    );
+    const cercanasAlMaximo = distribuciones.filter(
+      (distribucion) => distribucion.ancho >= anchoMaximo * 0.9,
+    );
     const preferidas = columnasPreferidas(cantidad);
-    cercanasAlMaximo.sort((a, b) =>
-      Math.abs(a.columnas - preferidas) - Math.abs(b.columnas - preferidas) ||
-      b.ancho - a.ancho ||
-      Math.abs(a.columnas - Math.ceil(cantidad / a.columnas)) -
-        Math.abs(b.columnas - Math.ceil(cantidad / b.columnas)),
+    cercanasAlMaximo.sort(
+      (a, b) =>
+        Math.abs(a.columnas - preferidas) - Math.abs(b.columnas - preferidas) ||
+        b.ancho - a.ancho ||
+        Math.abs(a.columnas - Math.ceil(cantidad / a.columnas)) -
+          Math.abs(b.columnas - Math.ceil(cantidad / b.columnas)),
     );
     return cercanasAlMaximo[0];
   }
 
   const columnas = maxColumnas;
-  const anchoTarjeta = Math.max(1, Math.min(
-    anchoMinimoTarjeta,
-    Math.floor((ancho - espacioX * (columnas - 1)) / columnas),
-  ));
+  const anchoTarjeta = Math.max(
+    1,
+    Math.min(
+      anchoMinimoTarjeta,
+      Math.floor((ancho - espacioX * (columnas - 1)) / columnas),
+    ),
+  );
   return {
     columnas,
     ancho: anchoTarjeta,
@@ -151,26 +190,50 @@ function RelojSala({ desde }: { desde: number | null }) {
   const [segundos, setSegundos] = useState(0);
   useEffect(() => {
     if (desde === null) return;
-    const intervalo = window.setInterval(() => setSegundos(Math.floor((Date.now() - desde) / 1000)), 1000);
+    const intervalo = window.setInterval(
+      () => setSegundos(Math.floor((Date.now() - desde) / 1000)),
+      1000,
+    );
     return () => window.clearInterval(intervalo);
   }, [desde]);
-  return <b className="font-mono text-white">{desde === null ? "—:—" : `${String(Math.floor(segundos / 60)).padStart(2, "0")}:${String(segundos % 60).padStart(2, "0")}`}</b>;
+  return (
+    <b className="font-mono text-white">
+      {desde === null
+        ? "—:—"
+        : `${String(Math.floor(segundos / 60)).padStart(2, "0")}:${String(segundos % 60).padStart(2, "0")}`}
+    </b>
+  );
 }
 
-function BotonMedioLocal({ dispositivo, estado, onClick, pausado = false, bloqueadaPorPantalla = false }: {
+function BotonMedioLocal({
+  dispositivo,
+  estado,
+  onClick,
+  pausado = false,
+  bloqueadaPorPantalla = false,
+  hablando = false,
+}: {
   dispositivo: Dispositivo;
   estado: EstadoMedio["estado"];
   onClick: () => void;
   pausado?: boolean;
   bloqueadaPorPantalla?: boolean;
+  hablando?: boolean;
 }) {
   const camaraPausada = dispositivo === "camara" && pausado;
-  const camaraBloqueada = dispositivo === "camara" && (bloqueadaPorPantalla || pausado);
+  const camaraBloqueada =
+    dispositivo === "camara" && (bloqueadaPorPantalla || pausado);
   const activo = estado === "activo" && !camaraPausada;
   const solicitando = estado === "solicitando";
   const nombre = dispositivo === "camara" ? "Cámara" : "Micrófono";
   const esCamara = dispositivo === "camara";
-  const icono = esCamara ? (activo ? "videocam" : "videocam_off") : (activo ? "mic" : "mic_off");
+  const icono = esCamara
+    ? activo
+      ? "videocam"
+      : "videocam_off"
+    : activo
+      ? "mic"
+      : "mic_off";
   const etiquetaBloqueada = esCamara && camaraBloqueada;
   const etiqueta = camaraPausada
     ? "Cámara pausada mientras compartes pantalla"
@@ -184,20 +247,39 @@ function BotonMedioLocal({ dispositivo, estado, onClick, pausado = false, bloque
     <Button
       variant="secondary"
       aria-label={etiqueta}
-      title={etiquetaBloqueada ? etiqueta : `${nombre} ${activo ? "encendido" : "apagado"}`}
+      title={
+        etiquetaBloqueada
+          ? etiqueta
+          : `${nombre} ${activo ? "encendido" : "apagado"}`
+      }
       aria-pressed={activo}
       aria-busy={solicitando}
       disabled={solicitando || etiquetaBloqueada}
       onClick={onClick}
-      className="min-h-12 min-w-0 !gap-1 !bg-[var(--sala-control)] !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs"
+      className={`sala-control-principal min-h-14 min-w-0 !gap-1 !px-1 !py-1.5 !text-[11px] max-md:!flex-col md:!min-h-12 md:!px-3 md:!text-xs ${activo ? "!border-emerald-500/60 !bg-emerald-950/70 !text-emerald-50" : "!border-slate-500/50 !bg-slate-800 !text-white hover:!bg-slate-700"} ${etiquetaBloqueada ? "!bg-amber-950/50 !text-amber-100" : ""}`}
     >
-      {solicitando ? <Spinner /> : <IconoSalaUX nombre={icono} className={etiquetaBloqueada ? "text-amber-300" : activo ? "text-emerald-400" : "text-red-300"} />}
-      <span className="md:hidden" aria-hidden="true">
-        {camaraPausada ? "Pausada" : etiquetaBloqueada ? "No disponible" : esCamara
-          ? `Cám. ${activo ? "encendida" : "apagada"}`
-          : `Mic. ${activo ? "encendido" : "apagado"}`}
+      <span className="flex items-center justify-center gap-1">
+        {solicitando ? (
+          <Spinner />
+        ) : (
+          <IconoSalaUX
+            nombre={icono}
+            className={`text-xl ${etiquetaBloqueada ? "text-amber-300" : activo ? "text-emerald-300" : "text-red-300"}`}
+          />
+        )}
+        {dispositivo === "microfono" && (
+          <IndicadorActividadVoz activo={activo} hablando={hablando} />
+        )}
       </span>
-      <span className="hidden md:inline">{camaraPausada ? "Cámara pausada" : etiquetaBloqueada ? "Cámara no disponible" : solicitando ? "Solicitando…" : `${nombre} ${activo ? (esCamara ? "encendida" : "encendido") : (esCamara ? "apagada" : "apagado")}`}</span>
+      <span className="truncate">
+        {camaraPausada
+          ? "Cámara pausada"
+          : etiquetaBloqueada
+            ? "Cámara no disponible"
+            : solicitando
+              ? "Solicitando…"
+              : nombre}
+      </span>
     </Button>
   );
 }
@@ -214,7 +296,8 @@ const MENSAJES_PREVIEW: MensajeUI[] = [
     roomId: "preview",
     senderUid: "preview-elena",
     senderName: "Elena Morales",
-    content: "¡Hola! ¿Ya tienen lista la matriz para calcular el polinomio característico?",
+    content:
+      "¡Hola! ¿Ya tienen lista la matriz para calcular el polinomio característico?",
     createdAt: "2026-11-27T10:40:00-05:00",
   },
   {
@@ -241,11 +324,20 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const { user, getIdToken, profileSummary } = useAuth();
   const [salio, setSalio] = useState(false);
   const [intentoConexion, setIntentoConexion] = useState(0);
-  const [inicioSesion, setInicioSesion] = useState<{ id: string; desde: number } | null>(null);
-  const claveMedios = !salio && (preview || (id && user)) ? JSON.stringify([preview, id, user?.uid]) : null;
-  const { camara, microfono, alternar, liberarTodos } = useMediosLocales(claveMedios);
+  const [inicioSesion, setInicioSesion] = useState<{
+    id: string;
+    desde: number;
+  } | null>(null);
+  const claveMedios =
+    !salio && (preview || (id && user))
+      ? JSON.stringify([preview, id, user?.uid])
+      : null;
+  const { camara, microfono, alternar, liberarTodos } =
+    useMediosLocales(claveMedios);
   const videoLocal = camara.estado === "activo" ? camara.stream : null;
   const audioLocal = microfono.estado === "activo" ? microfono.stream : null;
+  const pistaAudioLocal = audioLocal?.getAudioTracks()[0] ?? null;
+  const hablando = useDeteccionVoz(pistaAudioLocal);
   const {
     pares,
     errorMultimedia,
@@ -254,16 +346,16 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     reintentarPar,
     reemplazarPistaVideo,
     restaurarPistaVideo,
-  } = useWebRTC(
-    audioLocal?.getAudioTracks()[0] ?? null, videoLocal?.getVideoTracks()[0] ?? null,
-  );
+  } = useWebRTC(pistaAudioLocal, videoLocal?.getVideoTracks()[0] ?? null);
 
   const socketRef = useRef<SocketSala | null>(null);
   const capturaPantallaRef = useRef<MediaStream | null>(null);
   const pistaCamaraPausadaRef = useRef<MediaStreamTrack | null>(null);
   const presentadorPantallaRef = useRef<PresentadorPantalla | null>(null);
   const pistaPantallaTerminadaRef = useRef<(() => void) | null>(null);
-  const detenerPantallaRef = useRef<((reason: "stopped" | "lost", notificar: boolean) => Promise<void>) | null>(null);
+  const detenerPantallaRef = useRef<
+    ((reason: "stopped" | "lost", notificar: boolean) => Promise<void>) | null
+  >(null);
   const detenerPantallaEnCursoRef = useRef(false);
   const solicitudPantallaRef = useRef({ version: 0 });
   const reintentarIngresoRef = useRef<(() => void) | null>(null);
@@ -276,53 +368,89 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const participantJoinPendingRef = useRef(false);
   const errorMultimediaTimeoutRef = useRef<number | null>(null);
 
-  const [roomName, setRoomName] = useState(preview ? "Taller de Álgebra Lineal" : "Sala de estudio");
-  const [hostRoom, setHostRoom] = useState<{ id: string; uid: string } | null>(null);
+  const [roomName, setRoomName] = useState(
+    preview ? "Taller de Álgebra Lineal" : "Sala de estudio",
+  );
+  const [hostRoom, setHostRoom] = useState<{ id: string; uid: string } | null>(
+    null,
+  );
   const owner = !preview && hostRoom?.id === id && hostRoom?.uid === user?.uid;
-  const [connection, setConnection] = useState<"conectando" | "conectado" | "reconectando" | "error">(preview ? "conectado" : "conectando");
-  const [connectionFailure, setConnectionFailure] = useState<"conexion" | "ingreso" | null>(null);
+  const [connection, setConnection] = useState<
+    "conectando" | "conectado" | "reconectando" | "error"
+  >(preview ? "conectado" : "conectando");
+  const [connectionFailure, setConnectionFailure] = useState<
+    "conexion" | "ingreso" | null
+  >(null);
   const [socketIdLocal, setSocketIdLocal] = useState("");
-  const [capturaPantalla, setCapturaPantalla] = useState<MediaStream | null>(null);
-  const [presentadorPantalla, setPresentadorPantalla] = useState<PresentadorPantalla | null>(null);
+  const [capturaPantalla, setCapturaPantalla] = useState<MediaStream | null>(
+    null,
+  );
+  const [presentadorPantalla, setPresentadorPantalla] =
+    useState<PresentadorPantalla | null>(null);
   const [pantallaCargando, setPantallaCargando] = useState(false);
-  const [estadoOperacionPantalla, setEstadoOperacionPantalla] = useState<"iniciando" | "deteniendo" | null>(null);
-  const [camaraPausadaPorPantalla, setCamaraPausadaPorPantalla] = useState(false);
+  const [estadoOperacionPantalla, setEstadoOperacionPantalla] = useState<
+    "iniciando" | "deteniendo" | null
+  >(null);
+  const [camaraPausadaPorPantalla, setCamaraPausadaPorPantalla] =
+    useState(false);
   const [errorPantalla, setErrorPantalla] = useState("");
   const [avisoPantalla, setAvisoPantalla] = useState("");
   const [detalleCompatibilidad, setDetalleCompatibilidad] = useState("");
-  const [avisoCompatibilidadVisible, setAvisoCompatibilidadVisible] = useState(true);
-  const [confirmarDetenerPantalla, setConfirmarDetenerPantalla] = useState(false);
-  const [distribucionCuadricula, setDistribucionCuadricula] = useState<DistribucionCuadricula>({
-    columnas: 1,
-    ancho: ANCHO_MINIMO_TARJETA,
-    alto: Math.floor(ANCHO_MINIMO_TARJETA / PROPORCION_TARJETA),
-    cabe: false,
-  });
+  const [avisoCompatibilidadVisible, setAvisoCompatibilidadVisible] =
+    useState(true);
+  const [confirmarDetenerPantalla, setConfirmarDetenerPantalla] =
+    useState(false);
+  const [distribucionCuadricula, setDistribucionCuadricula] =
+    useState<DistribucionCuadricula>({
+      columnas: 1,
+      ancho: ANCHO_MINIMO_TARJETA,
+      alto: Math.floor(ANCHO_MINIMO_TARJETA / PROPORCION_TARJETA),
+      cabe: false,
+    });
   const [roomError, setRoomError] = useState("");
   const [success, setSuccess] = useState("");
   const [copyToast, setCopyToast] = useState<NotificacionCopia | null>(null);
-  const [avisoPresencia, setAvisoPresencia] = useState<AvisoPresencia | null>(null);
-  const [participants, setParticipants] = useState<Participante[]>(preview ? PARTICIPANTES_PREVIEW : []);
-  const [participantsState, setParticipantsState] = useState<"cargando" | "listo" | "error">(preview ? "listo" : "cargando");
+  const [avisoPresencia, setAvisoPresencia] = useState<AvisoPresencia | null>(
+    null,
+  );
+  const [participants, setParticipants] = useState<Participante[]>(
+    preview ? PARTICIPANTES_PREVIEW : [],
+  );
+  const [participantsState, setParticipantsState] = useState<
+    "cargando" | "listo" | "error"
+  >(preview ? "listo" : "cargando");
   const [participantsError, setParticipantsError] = useState("");
-  const [panel, setPanel] = useState<"chat" | "participantes" | null>(() => window.matchMedia("(min-width: 768px)").matches ? "chat" : null);
+  const [panel, setPanel] = useState<"chat" | "participantes" | null>(() =>
+    window.matchMedia("(min-width: 768px)").matches ? "chat" : null,
+  );
   const panelRef = useRef<HTMLElement>(null);
   const botonPanelRef = useRef<HTMLElement | null>(null);
   const reingresoRef = useRef<HTMLButtonElement>(null);
   const anunciadorRef = useRef<HTMLSpanElement>(null);
   const ultimosPares = useRef<typeof pares | null>(null);
-  const ultimosMedios = useRef<{ camara: boolean; microfono: boolean } | null>(null);
-  const [avisoPermisos, setAvisoPermisos] = useState<readonly Dispositivo[] | null>(null);
+  const ultimosMedios = useRef<{ camara: boolean; microfono: boolean } | null>(
+    null,
+  );
+  const [avisoPermisos, setAvisoPermisos] = useState<
+    readonly Dispositivo[] | null
+  >(null);
   const permisosExplicados = useRef(new Set<Dispositivo>());
-  const [erroresVistos, setErroresVistos] = useState<Partial<Record<Dispositivo, EstadoMedio>>>({});
-  const [messages, setMessages] = useState<MensajeUI[]>(preview ? MENSAJES_PREVIEW : []);
-  const [historyState, setHistoryState] = useState<"cargando" | "listo" | "error">(preview ? "listo" : "cargando");
+  const [erroresVistos, setErroresVistos] = useState<
+    Partial<Record<Dispositivo, EstadoMedio>>
+  >({});
+  const [messages, setMessages] = useState<MensajeUI[]>(
+    preview ? MENSAJES_PREVIEW : [],
+  );
+  const [historyState, setHistoryState] = useState<
+    "cargando" | "listo" | "error"
+  >(preview ? "listo" : "cargando");
   const [historyError, setHistoryError] = useState("");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
-  const [avisoActivarMediosVisible, setAvisoActivarMediosVisible] = useState(true);
+  const [avisoActivarMediosVisible, setAvisoActivarMediosVisible] =
+    useState(true);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [newMessages, setNewMessages] = useState(false);
@@ -342,7 +470,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     setCapturaPantalla(stream);
   }
 
-  function actualizarPresentadorPantalla(presentador: PresentadorPantalla | null) {
+  function actualizarPresentadorPantalla(
+    presentador: PresentadorPantalla | null,
+  ) {
     presentadorPantallaRef.current = presentador;
     setPresentadorPantalla(presentador);
   }
@@ -378,14 +508,20 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     if (autocerrar) {
       errorMultimediaTimeoutRef.current = window.setTimeout(() => {
         errorMultimediaTimeoutRef.current = null;
-        setErrorMultimedia((actual) => actual === mensaje ? "" : actual);
+        setErrorMultimedia((actual) => (actual === mensaje ? "" : actual));
       }, 4000);
     }
   }
 
   function pausarCamaraParaPresentacion() {
     const pista = videoLocal?.getVideoTracks()[0];
-    if (camara.estado !== "activo" || !pista || pista.readyState !== "live" || !pista.enabled) return;
+    if (
+      camara.estado !== "activo" ||
+      !pista ||
+      pista.readyState !== "live" ||
+      !pista.enabled
+    )
+      return;
     pista.enabled = false;
     pistaCamaraPausadaRef.current = pista;
     setCamaraPausadaPorPantalla(true);
@@ -398,11 +534,17 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     setCamaraPausadaPorPantalla(false);
   }
 
-  async function detenerPantalla(reason: "stopped" | "lost" = "stopped", notificar = true) {
+  async function detenerPantalla(
+    reason: "stopped" | "lost" = "stopped",
+    notificar = true,
+  ) {
     const stream = capturaPantallaRef.current;
     const socket = socketRef.current;
-    const esPresentador = Boolean(socket?.id && presentadorPantallaRef.current?.socketId === socket.id);
-    if ((!stream && !esPresentador) || detenerPantallaEnCursoRef.current) return;
+    const esPresentador = Boolean(
+      socket?.id && presentadorPantallaRef.current?.socketId === socket.id,
+    );
+    if ((!stream && !esPresentador) || detenerPantallaEnCursoRef.current)
+      return;
     detenerPantallaEnCursoRef.current = true;
     setPantallaCargando(true);
     setEstadoOperacionPantalla("deteniendo");
@@ -412,21 +554,26 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     try {
       if (notificar && esPresentador) {
         if (!socket?.connected) {
-          fallo = "La conexión se perdió; la pantalla dejará de compartirse al reconectar.";
+          fallo =
+            "La conexión se perdió; la pantalla dejará de compartirse al reconectar.";
         } else {
-          const respuesta = await socket.timeout(5000).emitWithAck("screen:stop", { roomId: id, reason });
+          const respuesta = await socket
+            .timeout(5000)
+            .emitWithAck("screen:stop", { roomId: id, reason });
           if (!respuesta.ok) fallo = respuesta.message;
         }
       }
     } catch {
-      fallo = "No pudimos confirmar el fin de la presentación. La captura local se detuvo de todas formas.";
+      fallo =
+        "No pudimos confirmar el fin de la presentación. La captura local se detuvo de todas formas.";
     }
 
     restaurarCamaraTrasPresentacion();
     try {
       await restaurarPistaVideo();
     } catch {
-      fallo = "La presentación terminó, pero no se pudo restaurar el video. Reactiva la cámara para volver a transmitir.";
+      fallo =
+        "La presentación terminó, pero no se pudo restaurar el video. Reactiva la cámara para volver a transmitir.";
     }
 
     pistaPantallaTerminadaRef.current?.();
@@ -439,9 +586,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       setErrorPantalla(fallo);
       anunciar(fallo);
     } else {
-      const mensaje = reason === "lost"
-        ? "Se perdió la transmisión de pantalla."
-        : "Presentación finalizada. Cámara restaurada si estaba encendida.";
+      const mensaje =
+        reason === "lost"
+          ? "Se perdió la transmisión de pantalla."
+          : "Presentación finalizada. Cámara restaurada si estaba encendida.";
       setAvisoPantalla(mensaje);
       anunciar(mensaje);
     }
@@ -455,10 +603,24 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   });
 
   async function iniciarPantalla() {
-    const soportado = window.isSecureContext && typeof navigator.mediaDevices?.getDisplayMedia === "function";
-    if (!soportado || preview || !admitido || connection !== "conectado" || presentadorPantallaRef.current) return;
+    const soportado =
+      window.isSecureContext &&
+      typeof navigator.mediaDevices?.getDisplayMedia === "function";
+    if (
+      !soportado ||
+      preview ||
+      !admitido ||
+      connection !== "conectado" ||
+      presentadorPantallaRef.current
+    )
+      return;
     const socket = socketRef.current;
-    if (!socket?.connected || detenerPantallaEnCursoRef.current || pantallaCargando) return;
+    if (
+      !socket?.connected ||
+      detenerPantallaEnCursoRef.current ||
+      pantallaCargando
+    )
+      return;
 
     const solicitud = ++solicitudPantallaRef.current.version;
     setPantallaCargando(true);
@@ -473,14 +635,22 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     let fallo: string;
 
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-      if (solicitud !== solicitudPantallaRef.current.version || leavingRoomRef.current) {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+      if (
+        solicitud !== solicitudPantallaRef.current.version ||
+        leavingRoomRef.current
+      ) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
       pistaPantalla = stream.getVideoTracks()[0] ?? null;
       if (!pistaPantalla || pistaPantalla.readyState !== "live") {
-        throw new Error("No se encontró una pista de video activa para compartir.");
+        throw new Error(
+          "No se encontró una pista de video activa para compartir.",
+        );
       }
       pausarCamaraParaPresentacion();
       actualizarCapturaPantalla(stream);
@@ -492,45 +662,64 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         void detenerPantallaRef.current?.("stopped", true);
       };
       pistaPantalla.addEventListener("ended", alTerminar, { once: true });
-      pistaPantallaTerminadaRef.current = () => pistaPantalla?.removeEventListener("ended", alTerminar);
+      pistaPantallaTerminadaRef.current = () =>
+        pistaPantalla?.removeEventListener("ended", alTerminar);
 
       await reemplazarPistaVideo(pistaPantalla);
       if (pistaPantalla.readyState !== "live") {
-        throw new Error("La pantalla dejó de estar disponible antes de iniciar la transmisión.");
+        throw new Error(
+          "La pantalla dejó de estar disponible antes de iniciar la transmisión.",
+        );
       }
       solicitudServidor = true;
-      const respuesta = await socket.timeout(5000).emitWithAck("screen:start", { roomId: id });
+      const respuesta = await socket
+        .timeout(5000)
+        .emitWithAck("screen:start", { roomId: id });
       if (!respuesta.ok) throw new Error(respuesta.message);
       inicioConfirmado = true;
       if (pistaTerminadaAntesDelAck || pistaPantalla.readyState !== "live") {
         await detenerPantallaRef.current?.("stopped", true);
       }
     } catch (error) {
-      if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "AbortError")) {
-        fallo = "El navegador canceló o bloqueó la captura de pantalla. Tu audio y cámara siguen intactos.";
+      if (
+        error instanceof DOMException &&
+        (error.name === "NotAllowedError" || error.name === "AbortError")
+      ) {
+        fallo =
+          "El navegador canceló o bloqueó la captura de pantalla. Tu audio y cámara siguen intactos.";
       } else {
-        fallo = error instanceof Error ? error.message : "No se pudo iniciar la presentación.";
+        fallo =
+          error instanceof Error
+            ? error.message
+            : "No se pudo iniciar la presentación.";
       }
       if (stream) {
         if (solicitudServidor && socket.connected) {
           try {
-            await socket.timeout(5000).emitWithAck("screen:stop", { roomId: id, reason: "lost" });
+            await socket
+              .timeout(5000)
+              .emitWithAck("screen:stop", { roomId: id, reason: "lost" });
           } catch {
-            fallo = "No se pudo confirmar la presentación ni liberar el estado del servidor. Vuelve a ingresar a la sala.";
+            fallo =
+              "No se pudo confirmar la presentación ni liberar el estado del servidor. Vuelve a ingresar a la sala.";
           }
         }
         try {
           restaurarCamaraTrasPresentacion();
           await restaurarPistaVideo();
         } catch {
-          fallo = "No se pudo restaurar la cámara después del error de presentación.";
+          fallo =
+            "No se pudo restaurar la cámara después del error de presentación.";
         }
         pistaPantallaTerminadaRef.current?.();
         pistaPantallaTerminadaRef.current = null;
         stream.getTracks().forEach((track) => track.stop());
         actualizarCapturaPantalla(null);
         const socketActual = socketRef.current;
-        if (socketActual?.id && obtenerPresentadorPantallaActual()?.socketId === socketActual.id) {
+        if (
+          socketActual?.id &&
+          obtenerPresentadorPantallaActual()?.socketId === socketActual.id
+        ) {
           actualizarPresentadorPantalla(null);
         }
       }
@@ -543,7 +732,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }
 
   function volverAIntentarCompatibilidad() {
-    const compatible = window.isSecureContext &&
+    const compatible =
+      window.isSecureContext &&
       typeof navigator.mediaDevices?.getDisplayMedia === "function";
     if (!compatible) {
       const mensaje = !window.isSecureContext
@@ -574,9 +764,17 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
   useEffect(() => {
     if (!panel) return;
-    if (!window.matchMedia("(min-width: 768px)").matches) panelRef.current?.querySelector<HTMLButtonElement>("[aria-pressed='true']")?.focus();
+    if (!window.matchMedia("(min-width: 768px)").matches)
+      panelRef.current
+        ?.querySelector<HTMLButtonElement>("[aria-pressed='true']")
+        ?.focus();
     function manejarEscape(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        document.querySelector("dialog[open]")
+      )
+        return;
       setPanel(null);
       botonPanelRef.current?.focus();
     }
@@ -589,17 +787,36 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     const conectado = !salio && connection === "conectado";
     ultimosPares.current = conectado ? pares : null;
     const previoLocal = ultimosMedios.current;
-    const local = { camara: Boolean(videoLocal), microfono: Boolean(audioLocal) };
+    const local = {
+      camara: Boolean(videoLocal),
+      microfono: Boolean(audioLocal),
+    };
     ultimosMedios.current = salio ? null : local;
     if (!anunciadorRef.current) return;
     const avisos: string[] = [];
-    if (previoLocal && previoLocal.camara !== local.camara) avisos.push(`Tu cámara está ${local.camara ? "encendida" : "apagada"}.`);
-    if (previoLocal && previoLocal.microfono !== local.microfono) avisos.push(`Tu micrófono está ${local.microfono ? "encendido" : "apagado"}.`);
+    if (previoLocal && previoLocal.camara !== local.camara)
+      avisos.push(`Tu cámara está ${local.camara ? "encendida" : "apagada"}.`);
+    if (previoLocal && previoLocal.microfono !== local.microfono)
+      avisos.push(
+        `Tu micrófono está ${local.microfono ? "encendido" : "apagado"}.`,
+      );
     for (const par of anterior && conectado ? pares : []) {
       const previo = anterior?.find((item) => item.socketId === par.socketId);
       if (!previo) continue;
-      if (par.cameraEnabled !== null && previo.cameraEnabled !== par.cameraEnabled) avisos.push(`Cámara de ${par.displayName} ${par.cameraEnabled ? "encendida" : "apagada"}.`);
-      if (par.microphoneEnabled !== null && previo.microphoneEnabled !== par.microphoneEnabled) avisos.push(`Micrófono de ${par.displayName} ${par.microphoneEnabled ? "encendido" : "apagado"}.`);
+      if (
+        par.cameraEnabled !== null &&
+        previo.cameraEnabled !== par.cameraEnabled
+      )
+        avisos.push(
+          `Cámara de ${par.displayName} ${par.cameraEnabled ? "encendida" : "apagada"}.`,
+        );
+      if (
+        par.microphoneEnabled !== null &&
+        previo.microphoneEnabled !== par.microphoneEnabled
+      )
+        avisos.push(
+          `Micrófono de ${par.displayName} ${par.microphoneEnabled ? "encendido" : "apagado"}.`,
+        );
     }
     if (avisos.length) anunciadorRef.current.textContent = avisos.join(" ");
   }, [connection, pares, salio, videoLocal, audioLocal]);
@@ -619,7 +836,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     getRooms()
       .then((rooms: SalaRespuesta[]) => {
         if (!active) return;
-        const owned = rooms.find((room) => room.id === id && room.ownerUid === userUid);
+        const owned = rooms.find(
+          (room) => room.id === id && room.ownerUid === userUid,
+        );
         setHostRoom(owned ? { id: owned.id, uid: userUid } : null);
         if (owned) {
           setRoomName(owned.nombre);
@@ -673,13 +892,20 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       const result = await getRoomMessages(id, 50);
       if (historialPendienteRef.current !== recibidosDuranteConsulta) return;
       setMessages((current) =>
-        mergeUnique(result.messages, current.filter((message) => message.temporal || recibidosDuranteConsulta.has(message.id))),
+        mergeUnique(
+          result.messages,
+          current.filter(
+            (message) =>
+              message.temporal || recibidosDuranteConsulta.has(message.id),
+          ),
+        ),
       );
       setNextCursor(result.nextCursor);
       setHasMore(result.hasMore);
       setHistoryState("listo");
       window.requestAnimationFrame(() => {
-        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        if (scrollRef.current)
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       });
     } catch (error) {
       if (historialPendienteRef.current !== recibidosDuranteConsulta) return;
@@ -687,10 +913,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         salirPorSalaEliminada();
         return;
       }
-      setHistoryError(error instanceof ApiError ? error.detail.mensaje : "No pudimos recuperar el historial.");
+      setHistoryError(
+        error instanceof ApiError
+          ? error.detail.mensaje
+          : "No pudimos recuperar el historial.",
+      );
       setHistoryState("error");
     } finally {
-      if (historialPendienteRef.current === recibidosDuranteConsulta) historialPendienteRef.current = null;
+      if (historialPendienteRef.current === recibidosDuranteConsulta)
+        historialPendienteRef.current = null;
     }
   }
 
@@ -699,7 +930,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadHistory();
     // El historial se recarga también al reconectar.
-    return () => { historialPendienteRef.current = null; };
+    return () => {
+      historialPendienteRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, preview, salio, user?.uid]);
 
@@ -740,7 +973,13 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     }
 
     function marcarMensajePendiente() {
-      setMessages((current) => current.map((message) => message.estado === "enviando" ? { ...message, estado: "fallido" } : message));
+      setMessages((current) =>
+        current.map((message) =>
+          message.estado === "enviando"
+            ? { ...message, estado: "fallido" }
+            : message,
+        ),
+      );
       setSending(false);
     }
 
@@ -808,7 +1047,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         cancelarTiempoIngreso();
         tiempoIngreso = window.setTimeout(() => {
           tiempoIngreso = undefined;
-          if (!active || leavingRoomRef.current || !participantJoinPendingRef.current) return;
+          if (
+            !active ||
+            leavingRoomRef.current ||
+            !participantJoinPendingRef.current
+          )
+            return;
           participantJoinPendingRef.current = false;
           indicarError(
             "La sala no confirmó el ingreso a tiempo. Comprueba tu conexión e inténtalo nuevamente.",
@@ -819,7 +1063,14 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       }
 
       function solicitarIngreso() {
-        if (!active || leavingRoomRef.current || !socket.connected || participantJoinPendingRef.current || admisionActual) return;
+        if (
+          !active ||
+          leavingRoomRef.current ||
+          !socket.connected ||
+          participantJoinPendingRef.current ||
+          admisionActual
+        )
+          return;
         cancelarTiempoConexion();
         setConnection(algunaAdmision ? "reconectando" : "conectando");
         setConnectionFailure(null);
@@ -867,7 +1118,11 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         cancelarTiempoConexion();
         cancelarTiempoIngreso();
         if (renovacionIntentada) {
-          return indicarError("Tu sesión no es válida. Inicia sesión de nuevo.", "conexion", algunaAdmision);
+          return indicarError(
+            "Tu sesión no es válida. Inicia sesión de nuevo.",
+            "conexion",
+            algunaAdmision,
+          );
         }
         renovacionIntentada = true;
         renovando = true;
@@ -901,7 +1156,11 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           socket.connect();
         } catch {
           if (active && !leavingRoomRef.current) {
-            indicarError("No pudimos renovar tu sesión. Inicia sesión de nuevo.", "conexion", algunaAdmision);
+            indicarError(
+              "No pudimos renovar tu sesión. Inicia sesión de nuevo.",
+              "conexion",
+              algunaAdmision,
+            );
           }
         } finally {
           window.clearTimeout(tiempoToken);
@@ -927,7 +1186,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         setSocketIdLocal("");
         admisionActual = false;
         setAvisoPresencia(null);
-        if (capturaPantallaRef.current) void detenerPantallaRef.current?.("lost", false);
+        if (capturaPantallaRef.current)
+          void detenerPantallaRef.current?.("lost", false);
         if (leavingRoomRef.current) return;
         cancelarTiempoIngreso();
         participantJoinPendingRef.current = false;
@@ -947,14 +1207,25 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         cancelarTiempoConexion();
         cancelarTiempoIngreso();
         const desde = Date.now();
-        setInicioSesion((actual) => actual?.id === id ? actual : { id, desde });
+        setInicioSesion((actual) =>
+          actual?.id === id ? actual : { id, desde },
+        );
         setRoomName(payload.roomName);
         setEditName(payload.roomName);
-        if (user?.uid) guardarSalaReciente(user.uid, { id: payload.roomId, nombre: payload.roomName });
+        if (user?.uid)
+          guardarSalaReciente(user.uid, {
+            id: payload.roomId,
+            nombre: payload.roomName,
+          });
         setConnection("conectado");
         setConnectionFailure(null);
         setRoomError("");
-        setParticipants(payload.onlineUsers.map((participant) => ({ ...participant, online: true })));
+        setParticipants(
+          payload.onlineUsers.map((participant) => ({
+            ...participant,
+            online: true,
+          })),
+        );
         participantJoinPendingRef.current = false;
         setParticipantsError("");
         setParticipantsState("listo");
@@ -973,9 +1244,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         setErrorPantalla("");
 
         if (payload.reason === "started" && payload.presenter) {
-          const mensaje = payload.presenter.socketId === socket.id
-            ? "Estás presentando."
-            : `${payload.presenter.displayName || "Un participante"} está presentando.`;
+          const mensaje =
+            payload.presenter.socketId === socket.id
+              ? "Estás presentando."
+              : `${payload.presenter.displayName || "Un participante"} está presentando.`;
           anunciar(mensaje);
         } else if (payload.reason === "stopped") {
           const mensaje = "Presentación finalizada. Cuadrícula restaurada.";
@@ -985,7 +1257,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           const mensaje = "Se perdió la transmisión de pantalla.";
           setAvisoPantalla(mensaje);
           anunciar(mensaje);
-        } else if (payload.reason === "left" || payload.reason === "disconnected") {
+        } else if (
+          payload.reason === "left" ||
+          payload.reason === "disconnected"
+        ) {
           const nombre = anterior?.displayName || "El presentador";
           const mensaje = `${nombre} dejó de compartir la pantalla.`;
           setAvisoPantalla(mensaje);
@@ -1004,17 +1279,27 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         }
       });
 
-      socket.on("room:updated", (payload: { roomId: string; roomName: string }) => {
-        if (payload.roomId !== id) return;
-        setRoomName(payload.roomName);
-        setEditName(payload.roomName);
-        if (user?.uid) guardarSalaReciente(user.uid, { id: payload.roomId, nombre: payload.roomName });
-      });
+      socket.on(
+        "room:updated",
+        (payload: { roomId: string; roomName: string }) => {
+          if (payload.roomId !== id) return;
+          setRoomName(payload.roomName);
+          setEditName(payload.roomName);
+          if (user?.uid)
+            guardarSalaReciente(user.uid, {
+              id: payload.roomId,
+              nombre: payload.roomName,
+            });
+        },
+      );
 
       socket.on("room:error", (payload) => {
         if (payload.roomId && payload.roomId !== id) return;
         if (ERRORES_MULTIMEDIA.has(payload.code)) {
-          mostrarErrorMultimedia(payload.message, payload.code === "INVALID_SIGNAL_TARGET");
+          mostrarErrorMultimedia(
+            payload.message,
+            payload.code === "INVALID_SIGNAL_TARGET",
+          );
           return;
         }
         if (payload.code === "ROOM_NOT_FOUND") {
@@ -1025,9 +1310,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           void renovarSesion();
         } else if (participantJoinPendingRef.current) {
           cancelarTiempoIngreso();
-          const mensaje = payload.code === "AUTH_UNAVAILABLE"
-            ? "El servicio de tiempo real no está disponible. Inténtalo nuevamente."
-            : payload.message || "No pudimos ingresar a la sala.";
+          const mensaje =
+            payload.code === "AUTH_UNAVAILABLE"
+              ? "El servicio de tiempo real no está disponible. Inténtalo nuevamente."
+              : payload.message || "No pudimos ingresar a la sala.";
           indicarError(mensaje, "ingreso", algunaAdmision);
           if (payload.code === "AUTH_UNAVAILABLE") programarReintento();
         } else {
@@ -1038,7 +1324,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       socket.on("room:deleted", (payload: { roomId: string }) => {
         if (payload.roomId !== id) return;
         solicitudPantallaRef.current.version++;
-        if (capturaPantallaRef.current) void detenerPantallaRef.current?.("lost", false);
+        if (capturaPantallaRef.current)
+          void detenerPantallaRef.current?.("lost", false);
         salirPorSalaEliminada();
       });
 
@@ -1047,12 +1334,18 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         historialPendienteRef.current?.add(message.id);
         setMessages((current) => {
           const persistedIndex = current.findIndex(
-            (item) => item.temporal && item.estado === "enviando" &&
-              item.senderUid === message.senderUid && item.content === message.content,
+            (item) =>
+              item.temporal &&
+              item.estado === "enviando" &&
+              item.senderUid === message.senderUid &&
+              item.content === message.content,
           );
-          const reconciled = persistedIndex >= 0
-            ? current.map((item, index) => index === persistedIndex ? message : item)
-            : mergeUnique(current, [message]);
+          const reconciled =
+            persistedIndex >= 0
+              ? current.map((item, index) =>
+                  index === persistedIndex ? message : item,
+                )
+              : mergeUnique(current, [message]);
           return reconciled;
         });
         setSending(false);
@@ -1063,27 +1356,61 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         }
       });
 
-      socket.on("presence:update", (payload: { roomId: string; uid: string; displayName: string; status: "online" | "offline" }) => {
-        if (payload.roomId !== id) return;
-        if (admisionActual && !leavingRoomRef.current && payload.uid !== user?.uid) {
-          const entro = payload.status === "online";
-          const nombre = payload.displayName.trim() || "Un participante";
-          setAvisoPresencia({
-            roomId: id,
-            entro,
-            mensaje: `${nombre} ${entro ? "se unió a la sala" : "salió de la sala"}`,
-          });
-        }
-        setParticipants((current) => {
-          if (payload.status === "online") {
-            const exists = current.some((participant) => participant.uid === payload.uid);
-            return exists
-              ? current.map((participant) => participant.uid === payload.uid ? { ...participant, displayName: payload.displayName, online: true } : participant)
-              : [...current, { uid: payload.uid, displayName: payload.displayName, online: true }];
+      socket.on(
+        "presence:update",
+        (payload: {
+          roomId: string;
+          uid: string;
+          displayName: string;
+          avatar?: string | null;
+          status: "online" | "offline";
+        }) => {
+          if (payload.roomId !== id) return;
+          if (
+            admisionActual &&
+            !leavingRoomRef.current &&
+            payload.uid !== user?.uid
+          ) {
+            const entro = payload.status === "online";
+            const nombre = payload.displayName.trim() || "Un participante";
+            setAvisoPresencia({
+              roomId: id,
+              entro,
+              mensaje: `${nombre} ${entro ? "se unió a la sala" : "salió de la sala"}`,
+            });
           }
-          return current.filter((participant) => participant.uid !== payload.uid);
-        });
-      });
+          setParticipants((current) => {
+            if (payload.status === "online") {
+              const exists = current.some(
+                (participant) => participant.uid === payload.uid,
+              );
+              return exists
+                ? current.map((participant) =>
+                    participant.uid === payload.uid
+                      ? {
+                          ...participant,
+                          displayName: payload.displayName,
+                          avatar: payload.avatar ?? participant.avatar,
+                          online: true,
+                        }
+                      : participant,
+                  )
+                : [
+                    ...current,
+                    {
+                      uid: payload.uid,
+                      displayName: payload.displayName,
+                      avatar: payload.avatar,
+                      online: true,
+                    },
+                  ];
+            }
+            return current.filter(
+              (participant) => participant.uid !== payload.uid,
+            );
+          });
+        },
+      );
 
       socket.on("connect_error", (error) => {
         if (error.message === "INVALID_TOKEN") {
@@ -1101,7 +1428,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     return () => {
       active = false;
       controlSolicitudPantalla.version++;
-      if (capturaPantallaRef.current) void detenerPantallaRef.current?.("lost", false);
+      if (capturaPantallaRef.current)
+        void detenerPantallaRef.current?.("lost", false);
       window.clearTimeout(reintento);
       window.clearTimeout(tiempoToken);
       limpiarErrorMultimediaTimeout();
@@ -1124,7 +1452,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   useEffect(() => {
     if (nearBottomRef.current && messages.length) {
       window.requestAnimationFrame(() => {
-        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        if (scrollRef.current)
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       });
       setNewMessages(false);
     }
@@ -1145,7 +1474,11 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         if (container) container.scrollTop = container.scrollHeight - oldHeight;
       });
     } catch (error) {
-      setOlderError(error instanceof ApiError ? error.detail.mensaje : "No pudimos cargar mensajes anteriores.");
+      setOlderError(
+        error instanceof ApiError
+          ? error.detail.mensaje
+          : "No pudimos cargar mensajes anteriores.",
+      );
     } finally {
       setLoadingOlder(false);
     }
@@ -1179,7 +1512,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     const socket = socketRef.current;
     if (!socket?.connected) return;
     setMessages((current) =>
-      current.map((item) => item.id === message.id ? { ...item, estado: "enviando" } : item),
+      current.map((item) =>
+        item.id === message.id ? { ...item, estado: "enviando" } : item,
+      ),
     );
     setSending(true);
     socket.emit("message:send", { roomId: id, content: message.content });
@@ -1211,7 +1546,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   function handleScroll() {
     const container = scrollRef.current;
     if (!container) return;
-    const distance = container.scrollHeight - container.scrollTop - container.clientHeight;
+    const distance =
+      container.scrollHeight - container.scrollTop - container.clientHeight;
     nearBottomRef.current = distance < 120;
     if (nearBottomRef.current) setNewMessages(false);
   }
@@ -1238,7 +1574,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     } catch (error) {
       setEditError(
         error instanceof ApiError
-          ? error.detail.campos?.nombre ?? error.detail.mensaje
+          ? (error.detail.campos?.nombre ?? error.detail.mensaje)
           : "No pudimos guardar los cambios.",
       );
     } finally {
@@ -1254,7 +1590,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       leavingRoomRef.current = true;
       historialPendienteRef.current = null;
       liberarTodos();
-      navigate("/panel", { replace: true, state: { roomDeleted: true, deletedByOwner: true } });
+      navigate("/panel", {
+        replace: true,
+        state: { roomDeleted: true, deletedByOwner: true },
+      });
     } catch (error) {
       setDeleteError(
         error instanceof ApiError
@@ -1269,7 +1608,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     setSuccess("");
     const roomId = id || (preview ? "ALGEBRA" : "");
     if (!roomId) {
-      setCopyToast({ tipo: "error", mensaje: "No se pudo copiar el ID de la sala." });
+      setCopyToast({
+        tipo: "error",
+        mensaje: "No se pudo copiar el ID de la sala.",
+      });
       return;
     }
     try {
@@ -1310,7 +1652,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     botonPanelRef.current?.focus();
   }
 
-  function alternarPanel(destino: "chat" | "participantes", boton: HTMLButtonElement) {
+  function alternarPanel(
+    destino: "chat" | "participantes",
+    boton: HTMLButtonElement,
+  ) {
     if (panel === destino) return cerrarPanel();
     botonPanelRef.current = boton;
     setPanel(destino);
@@ -1341,30 +1686,57 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   };
   const displayedRoomId = id || (preview ? "ALGEBRA" : "");
   const connectionLabel =
-    connection === "conectado" ? "Conectado" :
-    connection === "reconectando" ? "Reconectando…" :
-    connection === "conectando" ? "Conectando…" : "Sin conexión";
+    connection === "conectado"
+      ? "Conectado"
+      : connection === "reconectando"
+        ? "Reconectando…"
+        : connection === "conectando"
+          ? "Conectando…"
+          : "Sin conexión";
   const connectionTone =
-    connection === "conectado" ? "text-emerald-400" :
-    connection === "error" ? "text-red-400" : "text-amber-400";
+    connection === "conectado"
+      ? "text-emerald-400"
+      : connection === "error"
+        ? "text-red-400"
+        : "text-amber-400";
   const connectionDotTone =
-    connection === "conectado" ? "bg-emerald-400" :
-    connection === "error" ? "bg-red-400" : "bg-amber-400";
-  const perfilLocal = profileSummary && user?.uid === profileSummary.uid ? profileSummary : null;
-  const nombreLocal = perfilLocal?.username || user?.displayName || (preview ? PARTICIPANTES_PREVIEW[0].displayName : "Tú");
+    connection === "conectado"
+      ? "bg-emerald-400"
+      : connection === "error"
+        ? "bg-red-400"
+        : "bg-amber-400";
+  const perfilLocal =
+    profileSummary && user?.uid === profileSummary.uid ? profileSummary : null;
+  const nombreLocal =
+    perfilLocal?.username ||
+    user?.displayName ||
+    (preview ? PARTICIPANTES_PREVIEW[0].displayName : "Tú");
   const avatarLocal = perfilLocal?.avatar || user?.photoURL;
   const medios = { camara, microfono };
-  const solicitandoMedios = DISPOSITIVOS.some((dispositivo) => medios[dispositivo].estado === "solicitando");
+  const solicitandoMedios = DISPOSITIVOS.some(
+    (dispositivo) => medios[dispositivo].estado === "solicitando",
+  );
   const sinMedios = !videoLocal && !audioLocal;
   const fallos = DISPOSITIVOS.flatMap((dispositivo) => {
     const fallo = medios[dispositivo];
-    return fallo.estado === "error" && fallo !== erroresVistos[dispositivo] ? [{ dispositivo, fallo }] : [];
+    return fallo.estado === "error" && fallo !== erroresVistos[dispositivo]
+      ? [{ dispositivo, fallo }]
+      : [];
   });
   const primerFallo = fallos[0];
-  const fallosDelModal = fallos.filter(({ fallo }) => fallo.tipo === primerFallo?.fallo.tipo);
-  const nombreDispositivos = (lista: readonly Dispositivo[]) => lista.length > 1 ? "cámara y micrófono" : lista[0] === "camara" ? "cámara" : "micrófono";
+  const fallosDelModal = fallos.filter(
+    ({ fallo }) => fallo.tipo === primerFallo?.fallo.tipo,
+  );
+  const nombreDispositivos = (lista: readonly Dispositivo[]) =>
+    lista.length > 1
+      ? "cámara y micrófono"
+      : lista[0] === "camara"
+        ? "cámara"
+        : "micrófono";
   const nombreSolicitud = nombreDispositivos(avisoPermisos ?? []);
-  const nombreFallo = nombreDispositivos(fallosDelModal.map(({ dispositivo }) => dispositivo));
+  const nombreFallo = nombreDispositivos(
+    fallosDelModal.map(({ dispositivo }) => dispositivo),
+  );
   const tipoFallo = primerFallo?.fallo.tipo;
 
   function activarMedios(dispositivos: readonly Dispositivo[]) {
@@ -1375,33 +1747,48 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }
 
   function solicitarMedios(dispositivos: readonly Dispositivo[]) {
-    if (dispositivos.some((item) => !permisosExplicados.current.has(item))) setAvisoPermisos(dispositivos);
+    if (dispositivos.some((item) => !permisosExplicados.current.has(item)))
+      setAvisoPermisos(dispositivos);
     else activarMedios(dispositivos);
   }
 
   function descartarFallos() {
-    setErroresVistos((actual) => ({ ...actual, ...Object.fromEntries(fallosDelModal.map(({ dispositivo, fallo }) => [dispositivo, fallo])) }));
+    setErroresVistos((actual) => ({
+      ...actual,
+      ...Object.fromEntries(
+        fallosDelModal.map(({ dispositivo, fallo }) => [dispositivo, fallo]),
+      ),
+    }));
   }
 
   const admitido = preview || inicioSesion?.id === id;
   useEffect(() => {
     if (!admitido || !sinMedios || solicitandoMedios) return;
-    const timeout = window.setTimeout(() => setAvisoActivarMediosVisible(false), 5000);
+    const timeout = window.setTimeout(
+      () => setAvisoActivarMediosVisible(false),
+      5000,
+    );
     return () => window.clearTimeout(timeout);
   }, [admitido, sinMedios, solicitandoMedios]);
 
   const totalTarjetas = pares.length + 1;
   const hayPresentadorPantalla = Boolean(presentadorPantalla);
-  const presentacionLocal = Boolean(presentadorPantalla && presentadorPantalla.socketId === socketIdLocal);
-  const bloquearCamaraPorPresentacion = presentacionLocal || camaraPausadaPorPantalla || Boolean(capturaPantalla);
+  const presentacionLocal = Boolean(
+    presentadorPantalla && presentadorPantalla.socketId === socketIdLocal,
+  );
+  const bloquearCamaraPorPresentacion =
+    presentacionLocal || camaraPausadaPorPantalla || Boolean(capturaPantalla);
   const parPresentador = presentadorPantalla
     ? pares.find((par) => par.socketId === presentadorPantalla.socketId)
     : undefined;
-  const streamPresentado = presentacionLocal ? capturaPantalla : parPresentador?.stream ?? null;
+  const streamPresentado = presentacionLocal
+    ? capturaPantalla
+    : (parPresentador?.stream ?? null);
   const nombrePresentador = presentacionLocal
     ? "Tú"
     : presentadorPantalla?.displayName.trim() || "Un participante";
-  const pantallaDisponible = window.isSecureContext &&
+  const pantallaDisponible =
+    window.isSecureContext &&
     typeof navigator.mediaDevices?.getDisplayMedia === "function";
   const ayudaPantalla = !pantallaDisponible
     ? !window.isSecureContext
@@ -1421,13 +1808,18 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         nombre={nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`}
         avatar={avatarLocal}
         stream={videoLocal}
+        hablando={hablando}
         camara={camara.estado === "activo" && !camaraPausadaPorPantalla}
         microfono={microfono.estado === "activo"}
         anfitrion={owner}
         estado={solicitandoMedios ? "Solicitando acceso…" : undefined}
         camaraPausada={camaraPausadaPorPantalla}
         local
-        className={presentadorPantalla ? "h-20 w-auto min-w-0 md:h-auto md:w-full md:shrink-0" : ""}
+        className={
+          presentadorPantalla
+            ? "h-28 w-auto min-w-0 md:h-auto md:w-full md:shrink-0"
+            : ""
+        }
       />
       {pares.map((par) => {
         const otraConexion = par.uid === user?.uid;
@@ -1436,15 +1828,29 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         return (
           <TarjetaParticipante
             key={par.socketId}
-            nombre={otraConexion ? `${nombreLocal} (otra conexión)` : par.displayName}
-            avatar={(otraConexion ? avatarLocal : undefined) || par.avatar?.trim()}
+            nombre={
+              otraConexion ? `${nombreLocal} (otra conexión)` : par.displayName
+            }
+            avatar={
+              (otraConexion ? avatarLocal : undefined) || par.avatar?.trim()
+            }
             stream={par.stream}
             camara={par.cameraEnabled}
             microfono={par.microphoneEnabled}
-            estado={fallo ? "Fallo de conexión" : par.estado === "connected" ? undefined : "Conectando…"}
+            estado={
+              fallo
+                ? "Fallo de conexión"
+                : par.estado === "connected"
+                  ? undefined
+                  : "Conectando…"
+            }
             reintentar={fallo ? () => reintentarPar(par.socketId) : undefined}
             compartiendoPantalla={compartiendo}
-            className={presentadorPantalla ? "h-20 w-auto min-w-0 md:h-auto md:w-full md:shrink-0" : ""}
+            className={
+              presentadorPantalla
+                ? "h-28 w-auto min-w-0 md:h-auto md:w-full md:shrink-0"
+                : ""
+            }
           />
         );
       })}
@@ -1466,7 +1872,13 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       const estilos = window.getComputedStyle(measuredGrid);
       const espacioX = Number.parseFloat(estilos.columnGap) || 0;
       const espacioY = Number.parseFloat(estilos.rowGap) || 0;
-      const siguiente = calcularDistribucionCuadricula(ancho, alto, totalTarjetas, espacioX, espacioY);
+      const siguiente = calcularDistribucionCuadricula(
+        ancho,
+        alto,
+        totalTarjetas,
+        espacioX,
+        espacioY,
+      );
       setDistribucionCuadricula((actual) =>
         actual.columnas === siguiente.columnas &&
         actual.ancho === siguiente.ancho &&
@@ -1492,23 +1904,54 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     return () => window.clearTimeout(timeout);
   }, [avisoPantalla]);
 
-  if (salio) return (
-    <section key="confirmacion-salida" className="sala-page grid min-h-0 flex-1 place-items-center overflow-y-auto bg-[var(--sala-fondo)] p-4">
-      <div className="w-full max-w-md rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-6 text-center sm:p-8">
-        <span className="mx-auto grid size-14 place-items-center rounded-xl border border-blue-500/30 bg-blue-500/10 text-blue-300"><IconoSalaUX nombre="waving_hand" /></span>
-        <h1 className="mt-4 text-xl font-bold text-white">Has salido de la sala</h1>
-        <p className="mt-2 text-sm text-slate-300">Tu cámara y micrófono se han detenido y dejaste de aparecer para los demás participantes de <strong>{roomName}</strong>.</p>
-        <div className="my-4 flex flex-wrap justify-center gap-3 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-fondo)] p-3 text-xs text-slate-300">
-          <span><IconoSalaUX nombre="videocam_off" /> Cámara detenida</span><span><IconoSalaUX nombre="mic_off" /> Micrófono detenido</span>
+  if (salio)
+    return (
+      <section
+        key="confirmacion-salida"
+        className="sala-page grid min-h-0 flex-1 place-items-center overflow-y-auto bg-[var(--sala-fondo)] p-4"
+      >
+        <div className="w-full max-w-md rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-6 text-center sm:p-8">
+          <span className="mx-auto grid size-14 place-items-center rounded-xl border border-blue-500/30 bg-blue-500/10 text-blue-300">
+            <IconoSalaUX nombre="waving_hand" />
+          </span>
+          <h1 className="mt-4 text-xl font-bold text-white">
+            Has salido de la sala
+          </h1>
+          <p className="mt-2 text-sm text-slate-300">
+            Tu cámara y micrófono se han detenido y dejaste de aparecer para los
+            demás participantes de <strong>{roomName}</strong>.
+          </p>
+          <div className="my-4 flex flex-wrap justify-center gap-3 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-fondo)] p-3 text-xs text-slate-300">
+            <span>
+              <IconoSalaUX nombre="videocam_off" /> Cámara detenida
+            </span>
+            <span>
+              <IconoSalaUX nombre="mic_off" /> Micrófono detenido
+            </span>
+          </div>
+          <Button
+            ref={reingresoRef}
+            onClick={reingresar}
+            className="min-h-12 w-full sm:w-auto"
+          >
+            Reingresar a la sala
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => navigate("/panel", { replace: true })}
+            className="mt-2 min-h-12 w-full sm:ml-2 sm:mt-0 sm:w-auto"
+          >
+            Volver al panel
+          </Button>
         </div>
-        <Button ref={reingresoRef} onClick={reingresar} className="min-h-12 w-full sm:w-auto">Reingresar a la sala</Button>
-        <Button variant="secondary" onClick={() => navigate("/panel", { replace: true })} className="mt-2 min-h-12 w-full sm:ml-2 sm:mt-0 sm:w-auto">Volver al panel</Button>
-      </div>
-    </section>
-  );
+      </section>
+    );
 
   return (
-    <section key="sala-activa" className="sala-page flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-[var(--sala-fondo)]">
+    <section
+      key="sala-activa"
+      className="sala-page flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-[var(--sala-fondo)]"
+    >
       <a
         href="#contenido-sala"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-[#2563eb] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
@@ -1528,9 +1971,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         </div>
       )}
       {avisoPantalla && (
-        <div
-          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-3 z-[60] flex w-[calc(100%-1.5rem)] max-w-sm items-center gap-2 rounded-lg border border-blue-500/35 bg-blue-950/95 px-3 py-2 text-sm text-blue-100 shadow-xl md:bottom-5 md:right-4"
-        >
+        <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-3 z-[60] flex w-[calc(100%-1.5rem)] max-w-sm items-center gap-2 rounded-lg border border-blue-500/35 bg-blue-950/95 px-3 py-2 text-sm text-blue-100 shadow-xl md:bottom-5 md:right-4">
           <IconoSalaUX nombre="info" className="shrink-0 text-blue-300" />
           <span className="min-w-0 flex-1">{avisoPantalla}</span>
           <button
@@ -1546,92 +1987,222 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
       <div id="a11y-announcer" aria-live="polite" aria-atomic="false">
         <span ref={anunciadorRef} className="sr-only" />
         {avisoPresencia?.roomId === id && (
-          <p className={`pointer-events-none fixed right-3 top-24 z-[60] flex w-[calc(100%-1.5rem)] max-w-xs items-center gap-2 rounded-md border bg-[var(--sala-panel)] px-3 py-2 text-sm text-white shadow-lg md:right-4 md:top-[4.5rem] ${
-            avisoPresencia.entro ? "border-emerald-600/60" : "border-blue-500/55"
-          }`}>
-            <IconoSalaUX nombre={avisoPresencia.entro ? "check_circle" : "info"} className={avisoPresencia.entro ? "text-emerald-400" : "text-blue-300"} />
-            <span className="min-w-0 wrap-anywhere">{avisoPresencia.mensaje}</span>
+          <p
+            className={`pointer-events-none fixed right-3 top-24 z-[60] flex w-[calc(100%-1.5rem)] max-w-xs items-center gap-2 rounded-md border bg-[var(--sala-panel)] px-3 py-2 text-sm text-white shadow-lg md:right-4 md:top-[4.5rem] ${
+              avisoPresencia.entro
+                ? "border-emerald-600/60"
+                : "border-blue-500/55"
+            }`}
+          >
+            <IconoSalaUX
+              nombre={avisoPresencia.entro ? "check_circle" : "info"}
+              className={
+                avisoPresencia.entro ? "text-emerald-400" : "text-blue-300"
+              }
+            />
+            <span className="min-w-0 wrap-anywhere">
+              {avisoPresencia.mensaje}
+            </span>
           </p>
         )}
       </div>
-      <header className={`shrink-0 border-b border-[var(--sala-borde)] bg-[var(--sala-fondo)] ${panel ? "max-md:hidden" : ""}`}>
+      <header
+        className={`shrink-0 border-b border-[var(--sala-borde)] bg-[var(--sala-fondo)] ${panel ? "max-md:hidden" : ""}`}
+      >
         <div className="flex min-w-0 items-center gap-2 px-3 py-1.5 md:gap-3 md:px-5">
-          <Button variant="secondary" onClick={() => setLeaveOpen(true)} className="!min-h-10 shrink-0 !px-2 !text-xs md:!px-3">
-            <IconoSalaUX nombre="arrow_back" /><span>Volver<span className="hidden md:inline"> al panel</span></span>
+          <Button
+            variant="secondary"
+            onClick={() => setLeaveOpen(true)}
+            className="!min-h-10 shrink-0 !px-2 !text-xs md:!px-3"
+          >
+            <IconoSalaUX nombre="arrow_back" />
+            <span>
+              Volver<span className="hidden md:inline"> al panel</span>
+            </span>
           </Button>
-          <h1 className="min-w-0 truncate text-sm font-bold text-white md:text-lg" title={roomName}>{roomName}</h1>
+          <h1
+            className="min-w-0 truncate text-sm font-bold text-white md:text-lg"
+            title={roomName}
+          >
+            {roomName}
+          </h1>
           <div className="hidden min-w-0 items-center gap-2 md:flex">
             <div className="flex min-w-0 items-center gap-2 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-0.5">
-              <span className="truncate font-mono text-xs text-slate-300">ID: <b className="text-white">{displayedRoomId}</b></span>
-              <button type="button" onClick={() => void copyRoomId("ID copiado")} className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-blue-300 hover:text-white">
+              <span className="truncate font-mono text-xs text-slate-300">
+                ID: <b className="text-white">{displayedRoomId}</b>
+              </span>
+              <button
+                type="button"
+                onClick={() => void copyRoomId("ID copiado")}
+                className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-blue-300 hover:text-white"
+              >
                 <IconoSalaUX nombre="content_copy" /> Copiar ID
               </button>
             </div>
-            {owner && <>
-              <Button variant="secondary" className="!px-2 !py-1 !text-xs" onClick={() => setEditOpen(true)}><IconoSalaUX nombre="edit" className="text-blue-300" /> Editar sala</Button>
-              <Button variant="secondary" className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300" onClick={() => setDeleteOpen(true)}>Eliminar sala</Button>
-            </>}
+            {owner && (
+              <>
+                <Button
+                  variant="secondary"
+                  className="!px-2 !py-1 !text-xs"
+                  onClick={() => setEditOpen(true)}
+                >
+                  <IconoSalaUX nombre="edit" className="text-blue-300" /> Editar
+                  sala
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  Eliminar sala
+                </Button>
+              </>
+            )}
           </div>
           <span className="ml-auto shrink-0 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1 text-[10px] text-blue-200 md:text-xs">
             <span className="hidden text-slate-300 md:inline">Rol: </span>
-            <span className="md:hidden" aria-hidden="true">{owner ? "Anf." : "Inv."}</span>
-            <span className="sr-only md:not-sr-only">{owner ? "Anfitrión" : "Invitado"}</span>
+            <span className="md:hidden" aria-hidden="true">
+              {owner ? "Anf." : "Inv."}
+            </span>
+            <span className="sr-only md:not-sr-only">
+              {owner ? "Anfitrión" : "Invitado"}
+            </span>
           </span>
           <span className="hidden shrink-0 items-center gap-1.5 rounded border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1 text-xs text-slate-300 md:inline-flex">
-            <IconoSalaUX nombre="schedule" className="text-blue-300" /> Tiempo: <RelojSala key={id} desde={inicioSesion?.id === id ? inicioSesion.desde : null} />
+            <IconoSalaUX nombre="schedule" className="text-blue-300" /> Tiempo:{" "}
+            <RelojSala
+              key={id}
+              desde={inicioSesion?.id === id ? inicioSesion.desde : null}
+            />
           </span>
-          <Button variant="secondary" aria-label="Salir de la sala" onClick={() => setLeaveOpen(true)}
-            className="!min-h-10 shrink-0 !border-red-500/40 !bg-transparent !px-2 !text-xs !text-red-300 hover:!bg-red-950/60 md:!px-3">
-            <IconoSalaUX nombre="logout" /><span className="hidden md:inline">Salir de la sala</span>
+          <Button
+            variant="secondary"
+            aria-label="Salir de la sala"
+            onClick={() => setLeaveOpen(true)}
+            className="!min-h-10 shrink-0 !border-red-500/40 !bg-transparent !px-2 !text-xs !text-red-300 hover:!bg-red-950/60 md:!px-3"
+          >
+            <IconoSalaUX nombre="logout" />
+            <span className="hidden md:inline">Salir de la sala</span>
           </Button>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-1 md:hidden">
-          <button type="button" aria-label="Copiar ID de la sala" onClick={() => void copyRoomId("ID copiado")} className="inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded border border-[var(--sala-borde)] px-2 font-mono text-xs">
-            <span className="truncate">ID: <b className="text-white">{displayedRoomId}</b></span><IconoSalaUX nombre="content_copy" className="text-blue-300" />
+          <button
+            type="button"
+            aria-label="Copiar ID de la sala"
+            onClick={() => void copyRoomId("ID copiado")}
+            className="inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded border border-[var(--sala-borde)] px-2 font-mono text-xs"
+          >
+            <span className="truncate">
+              ID: <b className="text-white">{displayedRoomId}</b>
+            </span>
+            <IconoSalaUX nombre="content_copy" className="text-blue-300" />
           </button>
-          {owner && <>
-            <Button variant="secondary" onClick={() => setEditOpen(true)} className="!px-2 !py-1 !text-xs"><IconoSalaUX nombre="edit" className="text-blue-300" /> Editar sala</Button>
-            <Button variant="secondary" onClick={() => setDeleteOpen(true)} className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300">Eliminar sala</Button>
-          </>}
-          <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border border-current/25 px-2 py-0.5 text-xs ${connectionTone}`}>
-            <span className={`size-1.5 rounded-full ${connectionDotTone}`} />{connection === "conectado" ? "En línea" : connectionLabel}
+          {owner && (
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => setEditOpen(true)}
+                className="!px-2 !py-1 !text-xs"
+              >
+                <IconoSalaUX nombre="edit" className="text-blue-300" /> Editar
+                sala
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => setDeleteOpen(true)}
+                className="!border-red-500/40 !bg-red-950/40 !px-2 !py-1 !text-xs !text-red-300"
+              >
+                Eliminar sala
+              </Button>
+            </>
+          )}
+          <span
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border border-current/25 px-2 py-0.5 text-xs ${connectionTone}`}
+          >
+            <span className={`size-1.5 rounded-full ${connectionDotTone}`} />
+            {connection === "conectado" ? "En línea" : connectionLabel}
           </span>
         </div>
       </header>
-      <div id="contenido-sala" tabIndex={-1} className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,24%)]" : ""}`}>
+      <div
+        id="contenido-sala"
+        tabIndex={-1}
+        className={`grid min-h-0 flex-1 grid-cols-1 ${panel ? "md:grid-cols-[minmax(0,1fr)_minmax(17rem,24%)]" : ""}`}
+      >
         <div className="flex min-h-0 min-w-0 flex-col">
-          <div className={`sala-video-layout flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}>
+          <div
+            className={`sala-video-layout flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}
+          >
             {success && <StatusMessage type="success">{success}</StatusMessage>}
-            {admitido && (connection === "reconectando" || connection === "error") && (
-              <div role={connection === "error" ? "alert" : "status"} className={`flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}>
-                {connection === "error" ? <IconoSalaUX nombre="wifi_off" /> : <Spinner />}
-                <div className="min-w-0 flex-1">
-                  <strong>{connection === "error"
-                    ? connectionFailure === "ingreso" ? "No pudimos ingresar a la sala" : "No pudimos conectar con el servidor de tiempo real"
-                    : "Se perdió la conexión. Intentando reconectar…"}</strong>
-                  <p className="text-xs">{connection === "error"
-                    ? `${roomError || "Comprueba tu conexión a Internet e inténtalo nuevamente."} El chat previo sigue disponible.`
-                    : "Conservamos los mensajes disponibles mientras intentamos restablecer la conexión."}</p>
+            {admitido &&
+              (connection === "reconectando" || connection === "error") && (
+                <div
+                  role={connection === "error" ? "alert" : "status"}
+                  className={`flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}
+                >
+                  {connection === "error" ? (
+                    <IconoSalaUX nombre="wifi_off" />
+                  ) : (
+                    <Spinner />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <strong>
+                      {connection === "error"
+                        ? connectionFailure === "ingreso"
+                          ? "No pudimos ingresar a la sala"
+                          : "No pudimos conectar con el servidor de tiempo real"
+                        : "Se perdió la conexión. Intentando reconectar…"}
+                    </strong>
+                    <p className="text-xs">
+                      {connection === "error"
+                        ? `${roomError || "Comprueba tu conexión a Internet e inténtalo nuevamente."} El chat previo sigue disponible.`
+                        : "Conservamos los mensajes disponibles mientras intentamos restablecer la conexión."}
+                    </p>
+                  </div>
+                  {connection === "error" && (
+                    <Button
+                      onClick={retryParticipants}
+                      className="!bg-red-700 !px-2 !py-1"
+                    >
+                      Reintentar
+                    </Button>
+                  )}
                 </div>
-                {connection === "error" && <Button onClick={retryParticipants} className="!bg-red-700 !px-2 !py-1">Reintentar</Button>}
-              </div>
-            )}
+              )}
             {!pantallaDisponible && !preview && avisoCompatibilidadVisible && (
-              <div id="ayuda-compartir-pantalla" role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-950/40 p-2 text-amber-100 md:items-start md:gap-3 md:p-3">
-                <IconoSalaUX nombre="screen_share" className="shrink-0 text-amber-300" />
+              <div
+                id="ayuda-compartir-pantalla"
+                role="status"
+                className="flex shrink-0 items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-950/40 p-2 text-amber-100 md:items-start md:gap-3 md:p-3"
+              >
+                <IconoSalaUX
+                  nombre="screen_share"
+                  className="shrink-0 text-amber-300"
+                />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold md:text-sm">
                     <span className="md:hidden">Pantalla no disponible</span>
-                    <span className="hidden md:inline">Compartir pantalla no está disponible en este navegador</span>
+                    <span className="hidden md:inline">
+                      Compartir pantalla no está disponible en este navegador
+                    </span>
                   </p>
                   <p className="sr-only md:not-sr-only md:mt-0.5 md:text-xs md:text-amber-200">
                     {!window.isSecureContext
                       ? "La sala debe abrirse con HTTPS o en localhost para permitir la captura de pantalla."
                       : "Tu navegador no permite capturar la pantalla. Prueba con Chrome, Edge o Firefox actualizado."}
                   </p>
-                  {detalleCompatibilidad && <p className="sr-only md:not-sr-only md:mt-1 md:text-xs md:text-amber-100">{detalleCompatibilidad}</p>}
+                  {detalleCompatibilidad && (
+                    <p className="sr-only md:not-sr-only md:mt-1 md:text-xs md:text-amber-100">
+                      {detalleCompatibilidad}
+                    </p>
+                  )}
                 </div>
-                <Button variant="secondary" onClick={volverAIntentarCompatibilidad} aria-label="Volver a intentar compartir pantalla" className="min-h-10 shrink-0 !px-2 !py-1 !text-[10px] md:!text-xs">
+                <Button
+                  variant="secondary"
+                  onClick={volverAIntentarCompatibilidad}
+                  aria-label="Volver a intentar compartir pantalla"
+                  className="min-h-10 shrink-0 !px-2 !py-1 !text-[10px] md:!text-xs"
+                >
                   <span className="md:hidden">Reintentar</span>
                   <span className="hidden md:inline">Volver a intentar</span>
                 </Button>
@@ -1645,29 +2216,69 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 </Button>
               </div>
             )}
-            {admitido && (solicitandoMedios || (sinMedios && avisoActivarMediosVisible)) && (
-              <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-lg border border-blue-500/40 bg-[var(--sala-panel)] p-3">
-                <span className="hidden size-9 shrink-0 place-items-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300 md:grid"><IconoSalaUX nombre="videocam" /></span>
-                <div className="min-w-0 flex-1">
-                  <p role="status" className="text-sm font-semibold text-white">{solicitandoMedios ? `Solicitando acceso a ${nombreDispositivos(DISPOSITIVOS.filter((dispositivo) => medios[dispositivo].estado === "solicitando"))}…` : <><span className="md:hidden">Cámara y micrófono apagados</span><span className="hidden md:inline">Estás participando con tu avatar y chat</span></>}</p>
-                  {!solicitandoMedios && <p className="text-xs text-slate-300">Actívalos para que te vean y escuchen.</p>}
+            {admitido &&
+              (solicitandoMedios ||
+                (sinMedios && avisoActivarMediosVisible)) && (
+                <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-lg border border-blue-500/40 bg-[var(--sala-panel)] p-3">
+                  <span className="hidden size-9 shrink-0 place-items-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300 md:grid">
+                    <IconoSalaUX nombre="videocam" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p
+                      role="status"
+                      className="text-sm font-semibold text-white"
+                    >
+                      {solicitandoMedios ? (
+                        `Solicitando acceso a ${nombreDispositivos(DISPOSITIVOS.filter((dispositivo) => medios[dispositivo].estado === "solicitando"))}…`
+                      ) : (
+                        <>
+                          <span className="md:hidden">
+                            Cámara y micrófono apagados
+                          </span>
+                          <span className="hidden md:inline">
+                            Estás participando con tu avatar y chat
+                          </span>
+                        </>
+                      )}
+                    </p>
+                    {!solicitandoMedios && (
+                      <p className="text-xs text-slate-300">
+                        Actívalos para que te vean y escuchen.
+                      </p>
+                    )}
+                  </div>
+                  {!solicitandoMedios && (
+                    <Button
+                      onClick={() => solicitarMedios(DISPOSITIVOS)}
+                      className="!min-h-10 !px-2 !py-1 !text-xs md:!px-3"
+                    >
+                      <span className="md:hidden">Activar AV</span>
+                      <span className="hidden md:inline">
+                        Activar cámara y micrófono
+                      </span>
+                    </Button>
+                  )}
+                  {!solicitandoMedios && (
+                    <button
+                      type="button"
+                      aria-label="Cerrar aviso para activar cámara y micrófono"
+                      onClick={() => setAvisoActivarMediosVisible(false)}
+                      className="grid size-9 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                    >
+                      <IconoSalaUX nombre="close" />
+                    </button>
+                  )}
                 </div>
-                {!solicitandoMedios && <Button onClick={() => solicitarMedios(DISPOSITIVOS)} className="!min-h-10 !px-2 !py-1 !text-xs md:!px-3">
-                  <span className="md:hidden">Activar AV</span><span className="hidden md:inline">Activar cámara y micrófono</span>
-                </Button>}
-                {!solicitandoMedios && <button
-                  type="button"
-                  aria-label="Cerrar aviso para activar cámara y micrófono"
-                  onClick={() => setAvisoActivarMediosVisible(false)}
-                  className="grid size-9 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
-                >
-                  <IconoSalaUX nombre="close" />
-                </button>}
-              </div>
-            )}
+              )}
             {errorMultimedia && (
-              <div role="alert" aria-atomic="true" className="flex shrink-0 items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">
-                <span aria-hidden="true" className="font-bold">!</span>
+              <div
+                role="alert"
+                aria-atomic="true"
+                className="flex shrink-0 items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300"
+              >
+                <span aria-hidden="true" className="font-bold">
+                  !
+                </span>
                 <p className="min-w-0 flex-1">{errorMultimedia}</p>
                 <button
                   type="button"
@@ -1679,67 +2290,140 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 </button>
               </div>
             )}
-            {errorPantalla && presentadorPantalla && <StatusMessage type="error">{errorPantalla}</StatusMessage>}
+            {errorPantalla && presentadorPantalla && (
+              <StatusMessage type="error">{errorPantalla}</StatusMessage>
+            )}
             {pantallaCargando && !presentadorPantalla && (
-              <div role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-blue-500/35 bg-[var(--sala-panel)] px-3 py-2 text-sm text-slate-200">
+              <div
+                role="status"
+                className="flex shrink-0 items-center gap-2 rounded-lg border border-blue-500/35 bg-[var(--sala-panel)] px-3 py-2 text-sm text-slate-200"
+              >
                 <Spinner />
-                <span>{estadoOperacionPantalla === "deteniendo"
-                  ? "Deteniendo la presentación y restaurando la cámara…"
-                  : "Preparando la pantalla compartida. Elige una ventana, pestaña o pantalla en el selector del navegador."}</span>
+                <span>
+                  {estadoOperacionPantalla === "deteniendo"
+                    ? "Deteniendo la presentación y restaurando la cámara…"
+                    : "Preparando la pantalla compartida. Elige una ventana, pestaña o pantalla en el selector del navegador."}
+                </span>
               </div>
             )}
 
             {!admitido ? (
-              <section aria-label="Estado de la sala" className="grid min-h-48 flex-1 place-items-center rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-5 text-center">
-                {connection === "error" ? <div role="alert" className="space-y-2">
-                  <IconoSalaUX nombre="wifi_off" className="text-red-300" />
-                  <h2 className="text-base font-bold text-white">{connectionFailure === "ingreso"
-                    ? "No pudimos ingresar a la sala"
-                    : "No pudimos conectar con el servidor de tiempo real"}</h2>
-                  <p className="text-sm text-slate-300">{roomError || "Comprueba tu conexión a Internet e inténtalo nuevamente."}</p>
-                  <Button onClick={retryParticipants}>Reintentar</Button>
-                </div> : <div role="status" className="space-y-2">
-                  <Spinner />
-                  <h2 className="text-base font-bold text-white">Conectando con el servidor de tiempo real…</h2>
-                  <p className="text-sm text-slate-300">Esperando la confirmación de ingreso a la sala.</p>
-                </div>}
+              <section
+                aria-label="Estado de la sala"
+                className="grid min-h-48 flex-1 place-items-center rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-5 text-center"
+              >
+                {connection === "error" ? (
+                  <div role="alert" className="space-y-2">
+                    <IconoSalaUX nombre="wifi_off" className="text-red-300" />
+                    <h2 className="text-base font-bold text-white">
+                      {connectionFailure === "ingreso"
+                        ? "No pudimos ingresar a la sala"
+                        : "No pudimos conectar con el servidor de tiempo real"}
+                    </h2>
+                    <p className="text-sm text-slate-300">
+                      {roomError ||
+                        "Comprueba tu conexión a Internet e inténtalo nuevamente."}
+                    </p>
+                    <Button onClick={retryParticipants}>Reintentar</Button>
+                  </div>
+                ) : (
+                  <div role="status" className="space-y-2">
+                    <Spinner />
+                    <h2 className="text-base font-bold text-white">
+                      Conectando con el servidor de tiempo real…
+                    </h2>
+                    <p className="text-sm text-slate-300">
+                      Esperando la confirmación de ingreso a la sala.
+                    </p>
+                  </div>
+                )}
               </section>
             ) : errorPantalla && !presentadorPantalla ? (
-              <section aria-label="Error al compartir pantalla" className="grid min-h-0 min-w-0 flex-1 place-items-center overflow-hidden rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-5 text-center md:border">
-                <div role="alert" className="flex max-w-md flex-col items-center gap-3">
+              <section
+                aria-label="Error al compartir pantalla"
+                className="grid min-h-0 min-w-0 flex-1 place-items-center overflow-hidden rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-5 text-center md:border"
+              >
+                <div
+                  role="alert"
+                  className="flex max-w-md flex-col items-center gap-3"
+                >
                   <span className="grid size-12 place-items-center rounded-xl border border-red-500/30 bg-red-950/50 text-red-300">
                     <IconoSalaUX nombre="screen_share" className="text-2xl" />
                   </span>
                   <h2 className="text-base font-bold text-white">
-                    <span className="md:hidden">No pudimos iniciar la presentación</span>
-                    <span className="hidden md:inline">No pudimos iniciar la pantalla compartida</span>
+                    <span className="md:hidden">
+                      No pudimos iniciar la presentación
+                    </span>
+                    <span className="hidden md:inline">
+                      No pudimos iniciar la pantalla compartida
+                    </span>
                   </h2>
                   <p className="text-sm text-slate-300">{errorPantalla}</p>
                   <div className="flex w-full flex-col-reverse justify-center gap-2 sm:flex-row">
-                    <Button variant="secondary" onClick={() => setErrorPantalla("")} className="min-h-11">
+                    <Button
+                      variant="secondary"
+                      onClick={() => setErrorPantalla("")}
+                      className="min-h-11"
+                    >
                       <span className="md:hidden">Volver a la sala</span>
-                      <span className="hidden md:inline">Volver a la cuadrícula</span>
+                      <span className="hidden md:inline">
+                        Volver a la cuadrícula
+                      </span>
                     </Button>
-                    <Button onClick={() => void iniciarPantalla()} disabled={pantallaCargando || !pantallaDisponible || connection !== "conectado"} className="min-h-11">
-                      {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="refresh" />}
+                    <Button
+                      onClick={() => void iniciarPantalla()}
+                      disabled={
+                        pantallaCargando ||
+                        !pantallaDisponible ||
+                        connection !== "conectado"
+                      }
+                      className="min-h-11"
+                    >
+                      {pantallaCargando ? (
+                        <Spinner />
+                      ) : (
+                        <IconoSalaUX nombre="refresh" />
+                      )}
                       {pantallaCargando ? "Reintentando…" : "Reintentar"}
                     </Button>
                   </div>
                 </div>
               </section>
             ) : (
-              <section aria-label={presentadorPantalla ? "Pantalla compartida y participantes" : "Audio y video de participantes"} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4">
+              <section
+                aria-label={
+                  presentadorPantalla
+                    ? "Pantalla compartida y participantes"
+                    : "Audio y video de participantes"
+                }
+                className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3 md:rounded-xl md:border md:border-[var(--sala-borde)] md:bg-[var(--sala-panel)] md:p-4"
+              >
                 {presentadorPantalla ? (
                   <>
-                    <div className={`grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 ${panel ? "md:grid-cols-[minmax(0,1fr)_clamp(11rem,22%,22rem)]" : "md:grid-cols-[minmax(0,1fr)_clamp(11rem,17%,22rem)]"} md:grid-rows-1 md:gap-3`}>
+                    <div
+                      className={`grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 ${panel ? "md:grid-cols-[minmax(0,1fr)_clamp(11rem,22%,22rem)]" : "md:grid-cols-[minmax(0,1fr)_clamp(11rem,17%,22rem)]"} md:grid-rows-1 md:gap-3`}
+                    >
                       <div className="flex min-h-0 min-w-0 flex-col gap-2">
-                        <VideoCompartido stream={streamPresentado} nombre={nombrePresentador} />
+                        <VideoCompartido
+                          stream={streamPresentado}
+                          nombre={nombrePresentador}
+                        />
                       </div>
                       <div className="flex min-h-0 min-w-0 flex-col gap-2 md:overflow-hidden">
-                        {!presentacionLocal && <p role="status" className="text-xs text-blue-200 md:hidden">
-                          {nombrePresentador} está presentando. Podrás compartir cuando termine.
-                        </p>}
-                        <div role="group" aria-label="Participantes de la sala" className={`sala-presentacion-participantes sala-video-scroll grid max-h-48 grid-cols-1 gap-2 overflow-y-auto ${totalTarjetas <= 3 ? "content-center" : "content-start"} md:min-h-0 md:flex-1 md:max-h-none md:overflow-y-auto md:pb-1`}>
+                        {!presentacionLocal && (
+                          <p
+                            role="status"
+                            className="text-xs text-blue-200 md:hidden"
+                          >
+                            {nombrePresentador} está presentando. Podrás
+                            compartir cuando termine.
+                          </p>
+                        )}
+                        <div
+                          role="group"
+                          aria-label="Participantes de la sala"
+                          className={`sala-presentacion-participantes sala-video-scroll grid max-h-28 grid-cols-1 gap-2 overflow-y-auto max-md:grid-cols-2 max-md:content-start ${totalTarjetas <= 3 ? "content-center" : "content-start"} md:min-h-0 md:flex-1 md:max-h-none md:overflow-y-auto md:pb-1`}
+                        >
                           {tarjetasParticipantes}
                         </div>
                       </div>
@@ -1748,27 +2432,52 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 ) : (
                   <>
                     <div className="flex min-h-0 flex-1 flex-col">
-                      <div ref={gridViewportRef} className="sala-video-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                      <div
+                        ref={gridViewportRef}
+                        className="sala-video-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
+                      >
                         <div
                           ref={gridRef}
                           className="sala-cuadricula grid w-full gap-2.5 md:gap-3"
-                          style={{
-                            "--columnas-cuadricula": distribucionCuadricula.columnas,
-                            "--ancho-tarjeta": `${distribucionCuadricula.ancho}px`,
-                            "--alto-tarjeta": `${distribucionCuadricula.alto}px`,
-                            "--alineacion-cuadricula": distribucionCuadricula.cabe ? "center" : "start",
-                          } as CSSProperties}
+                          style={
+                            {
+                              "--columnas-cuadricula":
+                                distribucionCuadricula.columnas,
+                              "--ancho-tarjeta": `${distribucionCuadricula.ancho}px`,
+                              "--alto-tarjeta": `${distribucionCuadricula.alto}px`,
+                              "--alineacion-cuadricula":
+                                distribucionCuadricula.cabe
+                                  ? "center"
+                                  : "start",
+                            } as CSSProperties
+                          }
                         >
                           {tarjetasParticipantes}
                         </div>
                       </div>
-                      {totalTarjetas === 1 && participants.length <= 1 && connection === "conectado" && (
-                        <div className="mt-2 flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1.5 text-center">
-                          <p className="text-xs font-semibold text-white">Eres el único participante por ahora</p>
-                          <p className="text-xs text-slate-300">Comparte el ID <strong className="font-mono text-white">{displayedRoomId}</strong> para que tus compañeros se unan.</p>
-                          <Button onClick={() => void copyRoomId()} className="min-h-9 !px-2 !py-1 !text-xs"><IconoSalaUX nombre="content_copy" /> Copiar ID de la sala</Button>
-                        </div>
-                      )}
+                      {totalTarjetas === 1 &&
+                        participants.length <= 1 &&
+                        connection === "conectado" && (
+                          <div className="mt-2 flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-2 py-1.5 text-center">
+                            <p className="text-xs font-semibold text-white">
+                              Eres el único participante por ahora
+                            </p>
+                            <p className="text-xs text-slate-300">
+                              Comparte el ID{" "}
+                              <strong className="font-mono text-white">
+                                {displayedRoomId}
+                              </strong>{" "}
+                              para que tus compañeros se unan.
+                            </p>
+                            <Button
+                              onClick={() => void copyRoomId()}
+                              className="min-h-9 !px-2 !py-1 !text-xs"
+                            >
+                              <IconoSalaUX nombre="content_copy" /> Copiar ID de
+                              la sala
+                            </Button>
+                          </div>
+                        )}
                     </div>
                   </>
                 )}
@@ -1776,346 +2485,799 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             )}
           </div>
 
-          <nav aria-label="Controles de la sala" className="sala-barra relative z-50 grid shrink-0 grid-cols-5 gap-1 border-t border-[var(--sala-borde)] bg-[var(--sala-panel)] p-1.5 md:z-auto md:mx-5 md:mb-5 md:flex md:flex-wrap md:justify-center md:gap-2 md:rounded-lg md:border md:p-3">
+          <nav
+            aria-label="Controles de la sala"
+            className="sala-barra relative z-50 grid shrink-0 grid-cols-5 gap-1.5 border-t border-[var(--sala-borde)] bg-[var(--sala-panel)] p-2 md:z-auto md:mx-5 md:mb-5 md:flex md:flex-wrap md:justify-center md:gap-2 md:rounded-lg md:border md:p-3"
+          >
             {DISPOSITIVOS.map((dispositivo) => (
-              <BotonMedioLocal key={dispositivo} dispositivo={dispositivo} estado={medios[dispositivo].estado}
+              <BotonMedioLocal
+                key={dispositivo}
+                dispositivo={dispositivo}
+                estado={medios[dispositivo].estado}
                 pausado={dispositivo === "camara" && camaraPausadaPorPantalla}
-                bloqueadaPorPantalla={dispositivo === "camara" && bloquearCamaraPorPresentacion}
-                onClick={() => medios[dispositivo].estado === "activo" ? void alternar(dispositivo) : solicitarMedios([dispositivo])} />
+                bloqueadaPorPantalla={
+                  dispositivo === "camara" && bloquearCamaraPorPresentacion
+                }
+                hablando={dispositivo === "microfono" && hablando}
+                onClick={() =>
+                  medios[dispositivo].estado === "activo"
+                    ? void alternar(dispositivo)
+                    : solicitarMedios([dispositivo])
+                }
+              />
             ))}
             <Button
               variant="secondary"
-              disabled={!presentacionLocal && (!pantallaDisponible || preview || !admitido || connection !== "conectado" || Boolean(presentadorPantalla)) || pantallaCargando}
-              title={presentacionLocal ? "Dejar de compartir pantalla" : ayudaPantalla || "Compartir pantalla"}
-              aria-label={pantallaCargando
-                ? presentacionLocal ? "Deteniendo presentación de pantalla" : "Iniciando presentación de pantalla"
-                : presentacionLocal ? "Dejar de compartir pantalla"
-                  : !pantallaDisponible || preview ? "Compartir pantalla no disponible"
-                    : presentadorPantalla ? `${nombrePresentador} está presentando` : "Compartir pantalla"}
-              aria-describedby={ayudaPantalla && (pantallaDisponible || preview || avisoCompatibilidadVisible) && !(presentadorPantalla && !presentacionLocal) ? "ayuda-compartir-pantalla" : undefined}
+              disabled={
+                (!presentacionLocal &&
+                  (!pantallaDisponible ||
+                    preview ||
+                    !admitido ||
+                    connection !== "conectado" ||
+                    Boolean(presentadorPantalla))) ||
+                pantallaCargando
+              }
+              title={
+                presentacionLocal
+                  ? "Dejar de compartir pantalla"
+                  : ayudaPantalla || "Compartir pantalla"
+              }
+              aria-label={
+                pantallaCargando
+                  ? presentacionLocal
+                    ? "Deteniendo presentación de pantalla"
+                    : "Iniciando presentación de pantalla"
+                  : presentacionLocal
+                    ? "Dejar de compartir pantalla"
+                    : !pantallaDisponible || preview
+                      ? "Compartir pantalla no disponible"
+                      : presentadorPantalla
+                        ? `${nombrePresentador} está presentando`
+                        : "Compartir pantalla"
+              }
+              aria-describedby={
+                ayudaPantalla &&
+                (pantallaDisponible || preview || avisoCompatibilidadVisible) &&
+                !(presentadorPantalla && !presentacionLocal)
+                  ? "ayuda-compartir-pantalla"
+                  : undefined
+              }
               aria-pressed={presentacionLocal}
               aria-busy={pantallaCargando}
-              onClick={() => presentacionLocal ? setConfirmarDetenerPantalla(true) : void iniciarPantalla()}
-              className={`min-h-12 min-w-0 !gap-1 !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs ${presentacionLocal ? "!bg-red-700 hover:!bg-red-800" : "!bg-[var(--sala-control)]"}`}>
-              {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" className={presentacionLocal ? "text-white" : "text-blue-300"} />}
-              <span className="md:hidden">{pantallaCargando ? presentacionLocal ? "Deteniendo…" : "Preparando…" : presentacionLocal ? "Detener" : !pantallaDisponible || preview ? "No disponible" : "Pantalla"}</span>
-              <span className="hidden md:inline">{pantallaCargando ? presentacionLocal ? "Finalizando…" : "Iniciando…" : !pantallaDisponible || preview ? "Pantalla no disponible" : presentadorPantalla && !presentacionLocal ? "Pantalla ocupada" : presentacionLocal ? "Dejar de compartir" : "Compartir pantalla"}</span>
+              onClick={() =>
+                presentacionLocal
+                  ? setConfirmarDetenerPantalla(true)
+                  : void iniciarPantalla()
+              }
+              className={`sala-control-principal min-h-14 min-w-0 !gap-1 !px-1 !py-1.5 !text-[11px] max-md:!flex-col md:!min-h-12 md:!px-3 md:!text-xs ${presentacionLocal ? "!border-red-500/60 !bg-red-800 !text-white hover:!bg-red-700" : "!border-blue-500/60 !bg-blue-950/70 !text-white hover:!bg-blue-900"}`}
+            >
+              {pantallaCargando ? (
+                <Spinner />
+              ) : (
+                <IconoSalaUX
+                  nombre="screen_share"
+                  className="text-xl text-blue-200"
+                />
+              )}
+              <span className="truncate md:hidden">
+                {pantallaCargando
+                  ? presentacionLocal
+                    ? "Deteniendo…"
+                    : "Preparando…"
+                  : presentacionLocal
+                    ? "Detener"
+                    : !pantallaDisponible || preview
+                      ? "No disponible"
+                      : "Pantalla"}
+              </span>
+              <span className="hidden truncate md:inline">
+                {pantallaCargando
+                  ? presentacionLocal
+                    ? "Finalizando…"
+                    : "Iniciando…"
+                  : !pantallaDisponible || preview
+                    ? "Pantalla no disponible"
+                    : presentadorPantalla && !presentacionLocal
+                      ? "Pantalla ocupada"
+                      : presentacionLocal
+                        ? "Dejar de compartir"
+                        : "Compartir pantalla"}
+              </span>
             </Button>
-            <Button variant={panel === "chat" ? "primary" : "secondary"} aria-label="Chat" aria-controls={panel ? "panel-sala" : undefined} aria-expanded={panel === "chat"}
+            <Button
+              variant={panel === "chat" ? "primary" : "secondary"}
+              aria-label="Chat"
+              aria-controls={panel ? "panel-sala" : undefined}
+              aria-expanded={panel === "chat"}
               onClick={(event) => alternarPanel("chat", event.currentTarget)}
-              className="min-h-12 min-w-0 !gap-1 !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs">
+              className="min-h-12 min-w-0 !gap-1 !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs"
+            >
               <IconoChat className="size-4" /> Chat
             </Button>
-            <Button variant={panel === "participantes" ? "primary" : "secondary"} aria-label={`Participantes (${participants.length})`}
-              aria-controls={panel ? "panel-sala" : undefined} aria-expanded={panel === "participantes"}
-              onClick={(event) => alternarPanel("participantes", event.currentTarget)}
-              className="min-h-12 min-w-0 !gap-1 !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs">
-              <IconoSalaUX nombre="group" className="text-blue-300" /><span className="md:hidden">{participants.length} pers.</span><span className="hidden md:inline">Participantes ({participants.length})</span>
+            <Button
+              variant={panel === "participantes" ? "primary" : "secondary"}
+              aria-label={`Participantes (${participants.length})`}
+              aria-controls={panel ? "panel-sala" : undefined}
+              aria-expanded={panel === "participantes"}
+              onClick={(event) =>
+                alternarPanel("participantes", event.currentTarget)
+              }
+              className="min-h-12 min-w-0 !gap-1 !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs"
+            >
+              <IconoSalaUX nombre="group" className="text-blue-300" />
+              <span className="md:hidden">{participants.length} pers.</span>
+              <span className="hidden md:inline">
+                Participantes ({participants.length})
+              </span>
             </Button>
           </nav>
-          {ayudaPantalla && (pantallaDisponible || preview) && !(presentadorPantalla && !presentacionLocal) && (
-            <p id="ayuda-compartir-pantalla" role="note" className="shrink-0 px-3 pb-2 text-center text-xs text-amber-200 md:px-5">
-              {ayudaPantalla}
-            </p>
-          )}
+          {ayudaPantalla &&
+            (pantallaDisponible || preview) &&
+            !(presentadorPantalla && !presentacionLocal) && (
+              <p
+                id="ayuda-compartir-pantalla"
+                role="note"
+                className="shrink-0 px-3 pb-2 text-center text-xs text-amber-200 md:px-5"
+              >
+                {ayudaPantalla}
+              </p>
+            )}
         </div>
         {panel && (
-        <aside id="panel-sala" ref={panelRef} aria-label="Panel de chat y participantes"
-          className="sala-panel fixed inset-x-0 top-0 z-40 flex min-h-0 flex-col overflow-hidden border-l border-[var(--sala-borde)] bg-[var(--sala-panel)] md:static md:mb-5">
-          <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--sala-borde)] bg-[var(--sala-fondo)] px-3 py-1">
-            <div className="flex min-w-0 items-center gap-1">
-              <Button variant="secondary" aria-pressed={panel === "chat"} onClick={() => setPanel("chat")}
-                className={panel === "chat" ? "!border-blue-500/50 !bg-[var(--sala-control)] !px-2 !text-xs" : "!border-transparent !bg-transparent !px-2 !text-xs"}>
-                Chat de la sala
-              </Button>
-              <Button variant="secondary" aria-pressed={panel === "participantes"} onClick={() => setPanel("participantes")}
-                className={panel === "participantes" ? "!border-blue-500/50 !bg-[var(--sala-control)] !px-2 !text-xs" : "!border-transparent !bg-transparent !px-2 !text-xs"}>
-                Participantes <span className="hidden lg:inline">({participants.length})</span>
-              </Button>
+          <aside
+            id="panel-sala"
+            ref={panelRef}
+            aria-label="Panel de chat y participantes"
+            className="sala-panel fixed inset-x-0 top-0 z-40 flex min-h-0 flex-col overflow-hidden border-l border-[var(--sala-borde)] bg-[var(--sala-panel)] md:static md:mb-5"
+          >
+            <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--sala-borde)] bg-[var(--sala-fondo)] px-3 py-1">
+              <div className="flex min-w-0 items-center gap-1">
+                <Button
+                  variant="secondary"
+                  aria-pressed={panel === "chat"}
+                  onClick={() => setPanel("chat")}
+                  className={
+                    panel === "chat"
+                      ? "!border-blue-500/50 !bg-[var(--sala-control)] !px-2 !text-xs"
+                      : "!border-transparent !bg-transparent !px-2 !text-xs"
+                  }
+                >
+                  Chat de la sala
+                </Button>
+                <Button
+                  variant="secondary"
+                  aria-pressed={panel === "participantes"}
+                  onClick={() => setPanel("participantes")}
+                  className={
+                    panel === "participantes"
+                      ? "!border-blue-500/50 !bg-[var(--sala-control)] !px-2 !text-xs"
+                      : "!border-transparent !bg-transparent !px-2 !text-xs"
+                  }
+                >
+                  Participantes{" "}
+                  <span className="hidden lg:inline">
+                    ({participants.length})
+                  </span>
+                </Button>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar panel"
+                onClick={cerrarPanel}
+                className="grid size-10 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-[var(--sala-control)]"
+              >
+                <IconoSalaUX nombre="close" />
+              </button>
             </div>
-            <button type="button" aria-label="Cerrar panel" onClick={cerrarPanel}
-              className="grid size-10 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-[var(--sala-control)]">
-              <IconoSalaUX nombre="close" />
-            </button>
-          </div>
 
-          {(connection === "reconectando" || connection === "error") && (
-            <div role={connection === "error" ? "alert" : "status"} className={`mx-3 mt-2 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border p-2 text-xs md:hidden ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}>
-              <span className="min-w-0 flex-1">{connection === "error"
-                ? `${connectionFailure === "ingreso" ? "No pudimos ingresar a la sala." : "No pudimos conectar con el servidor de tiempo real."} ${roomError || "Comprueba tu conexión a Internet e inténtalo nuevamente."}`
-                : "Se perdió la conexión. Intentando reconectar…"}</span>
-              {connection === "error" && <Button onClick={retryParticipants} className="!bg-red-700 !px-2 !py-1 !text-xs">Reintentar</Button>}
-            </div>
-          )}
-
-          {panel === "chat" && (
-            <>
-          {historyState === "cargando" ? (
-            <div role="status" className="flex flex-1 items-center justify-center gap-3 text-sm text-slate-300">
-              <Spinner /> Cargando mensajes…
-            </div>
-          ) : (
-            <div
-              ref={scrollRef}
-              onScroll={handleScroll}
-              className="sala-scrollbar-hidden relative min-h-0 flex-1 overflow-y-auto px-3 py-3"
-            >
-              {hasMore && (
-                <div className="mb-3 text-center">
-                  {olderError && <p role="alert" className="mb-2 text-xs text-red-400">{olderError}</p>}
-                  <Button variant="secondary" className="w-full !py-2" onClick={() => void loadOlder()} disabled={loadingOlder}>
-                    {loadingOlder && <Spinner />}
-                    {loadingOlder ? "Cargando…" : olderError ? "Reintentar carga anterior" : "Cargar mensajes anteriores"}
-                  </Button>
-                </div>
-              )}
-              {historyState === "error" && messages.length === 0 ? (
-                <div className="flex h-full min-h-48 flex-col items-center justify-center px-4 text-center">
-                  <div className="flex size-11 items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-lg font-bold text-red-300">
-                    !
-                  </div>
-                  <h3 className="mt-3 text-sm font-semibold text-white">No pudimos cargar el chat</h3>
-                  <p role="alert" className="mt-1 max-w-xs text-xs text-slate-400">{historyError}</p>
-                  <Button variant="secondary" className="mt-4" onClick={() => void loadHistory()}>
+            {(connection === "reconectando" || connection === "error") && (
+              <div
+                role={connection === "error" ? "alert" : "status"}
+                className={`mx-3 mt-2 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border p-2 text-xs md:hidden ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}
+              >
+                <span className="min-w-0 flex-1">
+                  {connection === "error"
+                    ? `${connectionFailure === "ingreso" ? "No pudimos ingresar a la sala." : "No pudimos conectar con el servidor de tiempo real."} ${roomError || "Comprueba tu conexión a Internet e inténtalo nuevamente."}`
+                    : "Se perdió la conexión. Intentando reconectar…"}
+                </span>
+                {connection === "error" && (
+                  <Button
+                    onClick={retryParticipants}
+                    className="!bg-red-700 !px-2 !py-1 !text-xs"
+                  >
                     Reintentar
                   </Button>
-                </div>
-              ) : (
-                <>
-                  {historyState === "error" && (
-                    <div className="mb-3 rounded-lg border border-red-500/20 p-3 text-center">
-                      <p role="alert" className="text-xs text-red-300">{historyError}</p>
-                      <Button variant="secondary" className="mt-2" onClick={() => void loadHistory()}>
-                        Reintentar
-                      </Button>
-                    </div>
-                  )}
-              {messages.length === 0 && historyState === "listo" ? (
-                <div className="flex h-full min-h-48 flex-col items-center justify-center text-center">
-                  <div className="flex size-11 items-center justify-center rounded-xl border border-blue-500/20 bg-blue-500/10 text-blue-300"><IconoChat className="size-5" /></div>
-                  <h3 className="mt-3 text-sm font-semibold text-white">Aún no hay mensajes</h3>
-                  <p className="mt-1 max-w-52 text-xs text-slate-400">Envía el primer mensaje a tu sala.</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {messages.map((message, index) => {
-                    const own = ownMessage(message);
-                    const avatarAutor = message.senderUid === null
-                      ? null
-                      : (message.senderUid === user?.uid ? avatarLocal : null) || message.senderAvatar?.trim();
-                    const fecha = new Date(message.createdAt);
-                    const fechaAnterior = index > 0 ? new Date(messages[index - 1].createdAt) : null;
-                    const primeraDelDia = !fechaAnterior || !sameLocalDay(fecha, fechaAnterior);
-                    return (
-                      <div key={message.id} className="space-y-3">
-                        {primeraDelDia && (
-                          <div className="flex justify-center py-1">
-                            <time dateTime={message.createdAt} className="rounded-full border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-1 text-[11px] font-medium text-slate-300 shadow-sm">
-                              {formatMessageDate(message.createdAt)}
-                            </time>
+                )}
+              </div>
+            )}
+
+            {panel === "chat" && (
+              <>
+                {historyState === "cargando" ? (
+                  <div
+                    role="status"
+                    className="flex flex-1 items-center justify-center gap-3 text-sm text-slate-300"
+                  >
+                    <Spinner /> Cargando mensajes…
+                  </div>
+                ) : (
+                  <div
+                    ref={scrollRef}
+                    onScroll={handleScroll}
+                    className="sala-scrollbar-hidden relative min-h-0 flex-1 overflow-y-auto px-3 py-3"
+                  >
+                    {hasMore && (
+                      <div className="mb-3 text-center">
+                        {olderError && (
+                          <p role="alert" className="mb-2 text-xs text-red-400">
+                            {olderError}
+                          </p>
+                        )}
+                        <Button
+                          variant="secondary"
+                          className="w-full !py-2"
+                          onClick={() => void loadOlder()}
+                          disabled={loadingOlder}
+                        >
+                          {loadingOlder && <Spinner />}
+                          {loadingOlder
+                            ? "Cargando…"
+                            : olderError
+                              ? "Reintentar carga anterior"
+                              : "Cargar mensajes anteriores"}
+                        </Button>
+                      </div>
+                    )}
+                    {historyState === "error" && messages.length === 0 ? (
+                      <div className="flex h-full min-h-48 flex-col items-center justify-center px-4 text-center">
+                        <div className="flex size-11 items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-lg font-bold text-red-300">
+                          !
+                        </div>
+                        <h3 className="mt-3 text-sm font-semibold text-white">
+                          No pudimos cargar el chat
+                        </h3>
+                        <p
+                          role="alert"
+                          className="mt-1 max-w-xs text-xs text-slate-400"
+                        >
+                          {historyError}
+                        </p>
+                        <Button
+                          variant="secondary"
+                          className="mt-4"
+                          onClick={() => void loadHistory()}
+                        >
+                          Reintentar
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        {historyState === "error" && (
+                          <div className="mb-3 rounded-lg border border-red-500/20 p-3 text-center">
+                            <p role="alert" className="text-xs text-red-300">
+                              {historyError}
+                            </p>
+                            <Button
+                              variant="secondary"
+                              className="mt-2"
+                              onClick={() => void loadHistory()}
+                            >
+                              Reintentar
+                            </Button>
                           </div>
                         )}
-                        <article className={`flex items-start gap-2 ${own ? "flex-row-reverse" : ""}`} aria-label={`Mensaje de ${message.senderName || "usuario"}`}>
-                          {avatarAutor ? <Avatar value={avatarAutor} className="size-7 shrink-0" /> : (
-                            <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-xs font-bold text-white"
-                              style={{ backgroundColor: colorParticipante({ uid: message.senderUid ?? "", displayName: message.senderName, online: true }) }}>
-                              {inicialParticipante(own ? nombreLocal : message.senderName)}
-                            </span>
-                          )}
-                          <div className={`flex min-w-0 max-w-[85%] flex-col ${own ? "items-end" : "items-start"}`}>
-                            <div className="mb-1 flex max-w-full items-baseline gap-2 text-xs">
-                              <span className="min-w-0 wrap-anywhere font-semibold text-white">{own ? (nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`) : message.senderName || "Usuario eliminado"}</span>
-                              <time className="ml-auto shrink-0 font-mono text-[10px] text-slate-400" dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
+                        {messages.length === 0 && historyState === "listo" ? (
+                          <div className="flex h-full min-h-48 flex-col items-center justify-center text-center">
+                            <div className="flex size-11 items-center justify-center rounded-xl border border-blue-500/20 bg-blue-500/10 text-blue-300">
+                              <IconoChat className="size-5" />
                             </div>
-                            <div className={`max-w-full rounded-md border px-2.5 py-2 text-slate-200 ${own ? "border-blue-500/30 bg-blue-950/60" : "border-[var(--sala-borde)] bg-[var(--sala-control)]"}`}>
-                              <p className="whitespace-pre-wrap wrap-anywhere text-[13px] leading-relaxed">{message.content}</p>
-                              {message.estado === "enviando" && <p className="mt-1 text-[11px] text-blue-100">Enviando…</p>}
-                              {message.estado === "fallido" && (
-                                <div className="mt-1 flex items-center gap-2 text-[11px]">
-                                  <span>No enviado</span>
-                                  <button type="button" className="underline" onClick={() => retryMessage(message)}>Reintentar</button>
-                                </div>
-                              )}
-                            </div>
+                            <h3 className="mt-3 text-sm font-semibold text-white">
+                              Aún no hay mensajes
+                            </h3>
+                            <p className="mt-1 max-w-52 text-xs text-slate-400">
+                              Envía el primer mensaje a tu sala.
+                            </p>
                           </div>
-                        </article>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-                </>
-              )}
-            </div>
-          )}
-
-          {newMessages && (
-            <button
-              type="button"
-              onClick={scrollToLatest}
-              className="mx-auto mb-1 shrink-0 rounded-full bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-lg"
-            >
-              Mensajes nuevos
-            </button>
-          )}
-
-          <form onSubmit={sendMessage} className="shrink-0 border-t border-[var(--sala-borde)] bg-[var(--sala-fondo)] p-2 md:p-3" aria-label="Enviar mensaje">
-            <label htmlFor="mensaje-sala" className="sr-only">Escribe un mensaje</label>
-            <div className="flex gap-2">
-              <input
-                id="mensaje-sala"
-                ref={chatInputRef}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder="Escribe un mensaje al grupo..."
-                readOnly={preview}
-                disabled={!preview && connection !== "conectado"}
-                maxLength={2000}
-                className="min-w-0 flex-1 rounded-md border border-[#344458] bg-[#03111f] px-3 py-2.5 text-sm text-white placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-60"
-              />
-              <Button type="submit" aria-label="Enviar mensaje" className="shrink-0 !px-3" disabled={preview || connection !== "conectado" || !draft.trim() || sending}>
-                {sending && <Spinner />}
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
-                  <path d="m22 2-7 20-4-9-9-4Z" />
-                  <path d="M22 2 11 13" />
-                </svg>
-              </Button>
-            </div>
-            <div className="mt-1 flex items-center justify-between px-1 text-[10px] text-slate-300">
-              <span>Presiona Enter para enviar</span>
-              <span className={connectionTone}>
-                ● {connectionLabel}
-              </span>
-            </div>
-          </form>
-            </>
-          )}
-
-          {panel === "participantes" && (
-            <div className="sala-scrollbar-hidden min-h-0 flex-1 overflow-y-auto p-3">
-              <div className="mb-3 flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
-                <span>En esta sala</span>
-                <span>{participants.length} miembros</span>
-              </div>
-              {participantsState === "cargando" ? (
-                <div role="status" className="flex h-48 flex-col items-center justify-center gap-3 text-sm text-slate-300">
-                  <Spinner />
-                  <span>Cargando participantes…</span>
-                </div>
-              ) : participantsState === "error" ? (
-                <div className="flex h-48 flex-col items-center justify-center px-4 text-center">
-                  <div className="flex size-11 items-center justify-center rounded-full border border-red-500/20 bg-red-500/10 text-red-300">
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
-                      <path d="M8.5 8.5a5 5 0 0 1 7 0l1 1M15.5 15.5a5 5 0 0 1-7 0l-1-1" />
-                      <path d="m3 3 18 18M5 12v-.5M19 12v.5" />
-                      <path d="M12 2v2M12 20v2" />
-                    </svg>
+                        ) : (
+                          <div className="space-y-3">
+                            {messages.map((message, index) => {
+                              const own = ownMessage(message);
+                              const avatarAutor =
+                                message.senderUid === null
+                                  ? null
+                                  : (message.senderUid === user?.uid
+                                      ? avatarLocal
+                                      : null) || message.senderAvatar?.trim();
+                              const fecha = new Date(message.createdAt);
+                              const fechaAnterior =
+                                index > 0
+                                  ? new Date(messages[index - 1].createdAt)
+                                  : null;
+                              const primeraDelDia =
+                                !fechaAnterior ||
+                                !sameLocalDay(fecha, fechaAnterior);
+                              return (
+                                <div key={message.id} className="space-y-3">
+                                  {primeraDelDia && (
+                                    <div className="flex justify-center py-1">
+                                      <time
+                                        dateTime={message.createdAt}
+                                        className="rounded-full border border-[var(--sala-borde)] bg-[var(--sala-panel)] px-3 py-1 text-[11px] font-medium text-slate-300 shadow-sm"
+                                      >
+                                        {formatMessageDate(message.createdAt)}
+                                      </time>
+                                    </div>
+                                  )}
+                                  <article
+                                    className={`flex items-start gap-2 ${own ? "flex-row-reverse" : ""}`}
+                                    aria-label={`Mensaje de ${message.senderName || "usuario"}`}
+                                  >
+                                    {avatarAutor ? (
+                                      <Avatar
+                                        value={avatarAutor}
+                                        className="size-7 shrink-0"
+                                      />
+                                    ) : (
+                                      <span
+                                        aria-hidden="true"
+                                        className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-xs font-bold text-white"
+                                        style={{
+                                          backgroundColor: colorParticipante({
+                                            uid: message.senderUid ?? "",
+                                            displayName: message.senderName,
+                                            online: true,
+                                          }),
+                                        }}
+                                      >
+                                        {inicialParticipante(
+                                          own
+                                            ? nombreLocal
+                                            : message.senderName,
+                                        )}
+                                      </span>
+                                    )}
+                                    <div
+                                      className={`flex min-w-0 max-w-[85%] flex-col ${own ? "items-end" : "items-start"}`}
+                                    >
+                                      <div className="mb-1 flex max-w-full items-baseline gap-2 text-xs">
+                                        <span className="min-w-0 wrap-anywhere font-semibold text-white">
+                                          {own
+                                            ? nombreLocal === "Tú"
+                                              ? "Tú"
+                                              : `${nombreLocal} (Tú)`
+                                            : message.senderName ||
+                                              "Usuario eliminado"}
+                                        </span>
+                                        <time
+                                          className="ml-auto shrink-0 font-mono text-[10px] text-slate-400"
+                                          dateTime={message.createdAt}
+                                        >
+                                          {formatTime(message.createdAt)}
+                                        </time>
+                                      </div>
+                                      <div
+                                        className={`max-w-full rounded-md border px-2.5 py-2 text-slate-200 ${own ? "border-blue-500/30 bg-blue-950/60" : "border-[var(--sala-borde)] bg-[var(--sala-control)]"}`}
+                                      >
+                                        <p className="whitespace-pre-wrap wrap-anywhere text-[13px] leading-relaxed">
+                                          {message.content}
+                                        </p>
+                                        {message.estado === "enviando" && (
+                                          <p className="mt-1 text-[11px] text-blue-100">
+                                            Enviando…
+                                          </p>
+                                        )}
+                                        {message.estado === "fallido" && (
+                                          <div className="mt-1 flex items-center gap-2 text-[11px]">
+                                            <span>No enviado</span>
+                                            <button
+                                              type="button"
+                                              className="underline"
+                                              onClick={() =>
+                                                retryMessage(message)
+                                              }
+                                            >
+                                              Reintentar
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </article>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
-                  <h3 className="mt-3 text-sm font-semibold text-white">No se pudo cargar la lista de participantes</h3>
-                  <p role="alert" className="mt-1 max-w-xs text-xs text-slate-400">
-                    {participantsError || "Se perdió la sincronización en tiempo real con el servidor de Study Room."}
-                  </p>
-                  <Button variant="secondary" className="mt-4 !py-2 text-xs" onClick={retryParticipants}>
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3.5">
-                      <path d="M20 7v5h-5" />
-                      <path d="M4.93 4.93A9 9 0 0 1 20 12M4 17v-5h5" />
-                      <path d="M19.07 19.07A9 9 0 0 1 4 12" />
-                    </svg>
-                    Reintentar sincronización
-                  </Button>
-                </div>
-              ) : participants.length === 0 ? (
-                <div className="flex h-48 flex-col items-center justify-center text-center">
-                  <p className="font-semibold text-white">No hay otros participantes</p>
-                  <p className="mt-1 text-xs text-slate-400">Comparte el ID para invitar compañeros.</p>
-                  <Button className="mt-4" variant="secondary" onClick={() => void copyRoomId()}>
-                    Copiar ID
-                  </Button>
-                </div>
-              ) : (
-                <ul className="space-y-2">
-                  {participants.map((participant) => {
-                    const yo = participant.uid === (preview ? "preview-user" : user?.uid);
-                    const conexiones = pares.filter((par) => par.uid === participant.uid);
-                    const camaras = conexiones.map((par) => par.cameraEnabled);
-                    const microfonos = conexiones.map((par) => par.microphoneEnabled);
-                    if (yo) {
-                      camaras.push(Boolean(videoLocal));
-                      microfonos.push(Boolean(audioLocal));
-                    }
-                    const camaraEnLinea = agruparEstado(camaras);
-                    const microfonoEnLinea = agruparEstado(microfonos);
-                    const nombre = yo ? nombreLocal : participant.displayName || "Usuario";
-                    return (
-                    <li key={participant.uid} className="flex items-center gap-3 rounded-lg border border-[#1c2b3c] bg-[#111c2f] p-3">
-                      <div
+                )}
+
+                {newMessages && (
+                  <button
+                    type="button"
+                    onClick={scrollToLatest}
+                    className="mx-auto mb-1 shrink-0 rounded-full bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-lg"
+                  >
+                    Mensajes nuevos
+                  </button>
+                )}
+
+                <form
+                  onSubmit={sendMessage}
+                  className="shrink-0 border-t border-[var(--sala-borde)] bg-[var(--sala-fondo)] p-2 md:p-3"
+                  aria-label="Enviar mensaje"
+                >
+                  <label htmlFor="mensaje-sala" className="sr-only">
+                    Escribe un mensaje
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="mensaje-sala"
+                      ref={chatInputRef}
+                      value={draft}
+                      onChange={(event) => setDraft(event.target.value)}
+                      placeholder="Escribe un mensaje al grupo..."
+                      readOnly={preview}
+                      disabled={!preview && connection !== "conectado"}
+                      maxLength={2000}
+                      className="min-w-0 flex-1 rounded-md border border-[#344458] bg-[#03111f] px-3 py-2.5 text-sm text-white placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-60"
+                    />
+                    <Button
+                      type="submit"
+                      aria-label="Enviar mensaje"
+                      className="shrink-0 !px-3"
+                      disabled={
+                        preview ||
+                        connection !== "conectado" ||
+                        !draft.trim() ||
+                        sending
+                      }
+                    >
+                      {sending && <Spinner />}
+                      <svg
                         aria-hidden="true"
-                        style={{ backgroundColor: colorParticipante(participant) }}
-                        className="flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        className="size-4"
                       >
-                        {inicialParticipante(nombre)}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-white">
-                          {yo && nombre !== "Tú" ? `${nombre} (Tú)` : nombre}
-                        </p>
-                        <p className="truncate text-[11px] text-slate-400">
-                          {yo && owner ? "Anfitrión" : "En línea"}
-                        </p>
-                      </div>
-                      <span role="img" aria-label={camaraEnLinea === null ? "Cámara sin informar" : camaraEnLinea ? "Cámara encendida" : "Cámara apagada"} className={camaraEnLinea ? "text-emerald-400" : "text-slate-400"}>
-                        <IconoSalaUX nombre={camaraEnLinea ? "videocam" : "videocam_off"} />
-                      </span>
-                      <span role="img" aria-label={microfonoEnLinea === null ? "Micrófono sin informar" : microfonoEnLinea ? "Micrófono encendido" : "Micrófono apagado"} className={microfonoEnLinea ? "text-emerald-400" : "text-slate-400"}>
-                        <IconoSalaUX nombre={microfonoEnLinea ? "mic" : "mic_off"} />
-                      </span>
-                    </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
-        </aside>
+                        <path d="m22 2-7 20-4-9-9-4Z" />
+                        <path d="M22 2 11 13" />
+                      </svg>
+                    </Button>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between px-1 text-[10px] text-slate-300">
+                    <span>Presiona Enter para enviar</span>
+                    <span className={connectionTone}>● {connectionLabel}</span>
+                  </div>
+                </form>
+              </>
+            )}
+
+            {panel === "participantes" && (
+              <div className="sala-scrollbar-hidden min-h-0 flex-1 overflow-y-auto p-3">
+                <div className="mb-3 flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
+                  <span>En esta sala</span>
+                  <span>{participants.length} miembros</span>
+                </div>
+                {participantsState === "cargando" ? (
+                  <div
+                    role="status"
+                    className="flex h-48 flex-col items-center justify-center gap-3 text-sm text-slate-300"
+                  >
+                    <Spinner />
+                    <span>Cargando participantes…</span>
+                  </div>
+                ) : participantsState === "error" ? (
+                  <div className="flex h-48 flex-col items-center justify-center px-4 text-center">
+                    <div className="flex size-11 items-center justify-center rounded-full border border-red-500/20 bg-red-500/10 text-red-300">
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        className="size-5"
+                      >
+                        <path d="M8.5 8.5a5 5 0 0 1 7 0l1 1M15.5 15.5a5 5 0 0 1-7 0l-1-1" />
+                        <path d="m3 3 18 18M5 12v-.5M19 12v.5" />
+                        <path d="M12 2v2M12 20v2" />
+                      </svg>
+                    </div>
+                    <h3 className="mt-3 text-sm font-semibold text-white">
+                      No se pudo cargar la lista de participantes
+                    </h3>
+                    <p
+                      role="alert"
+                      className="mt-1 max-w-xs text-xs text-slate-400"
+                    >
+                      {participantsError ||
+                        "Se perdió la sincronización en tiempo real con el servidor de Study Room."}
+                    </p>
+                    <Button
+                      variant="secondary"
+                      className="mt-4 !py-2 text-xs"
+                      onClick={retryParticipants}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        className="size-3.5"
+                      >
+                        <path d="M20 7v5h-5" />
+                        <path d="M4.93 4.93A9 9 0 0 1 20 12M4 17v-5h5" />
+                        <path d="M19.07 19.07A9 9 0 0 1 4 12" />
+                      </svg>
+                      Reintentar sincronización
+                    </Button>
+                  </div>
+                ) : participants.length === 0 ? (
+                  <div className="flex h-48 flex-col items-center justify-center text-center">
+                    <p className="font-semibold text-white">
+                      No hay otros participantes
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Comparte el ID para invitar compañeros.
+                    </p>
+                    <Button
+                      className="mt-4"
+                      variant="secondary"
+                      onClick={() => void copyRoomId()}
+                    >
+                      Copiar ID
+                    </Button>
+                  </div>
+                ) : (
+                  <ul className="space-y-2">
+                    {participants.map((participant) => {
+                      const yo =
+                        participant.uid ===
+                        (preview ? "preview-user" : user?.uid);
+                      const conexiones = pares.filter(
+                        (par) => par.uid === participant.uid,
+                      );
+                      const camaras = conexiones.map(
+                        (par) => par.cameraEnabled,
+                      );
+                      const microfonos = conexiones.map(
+                        (par) => par.microphoneEnabled,
+                      );
+                      if (yo) {
+                        camaras.push(Boolean(videoLocal));
+                        microfonos.push(Boolean(audioLocal));
+                      }
+                      const camaraEnLinea = agruparEstado(camaras);
+                      const microfonoEnLinea = agruparEstado(microfonos);
+                      const nombre = yo
+                        ? nombreLocal
+                        : participant.displayName || "Usuario";
+                      const avatar = yo
+                        ? avatarLocal
+                        : participant.avatar?.trim() ||
+                          conexiones
+                            .find((par) => par.avatar?.trim())
+                            ?.avatar?.trim();
+                      return (
+                        <li
+                          key={participant.uid}
+                          className="flex items-center gap-3 rounded-lg border border-[#1c2b3c] bg-[#111c2f] p-3"
+                        >
+                          {avatar ? (
+                            <Avatar
+                              value={avatar}
+                              className="size-9 shrink-0 border border-white/10"
+                            />
+                          ) : (
+                            <div
+                              aria-hidden="true"
+                              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white"
+                            >
+                              {inicialParticipante(nombre)}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-white">
+                              {yo && nombre !== "Tú"
+                                ? `${nombre} (Tú)`
+                                : nombre}
+                            </p>
+                            <p className="truncate text-[11px] text-slate-400">
+                              {yo && owner ? "Anfitrión" : "En línea"}
+                            </p>
+                          </div>
+                          <span
+                            role="img"
+                            aria-label={
+                              camaraEnLinea === null
+                                ? "Cámara sin informar"
+                                : camaraEnLinea
+                                  ? "Cámara encendida"
+                                  : "Cámara apagada"
+                            }
+                            className={
+                              camaraEnLinea
+                                ? "text-emerald-400"
+                                : "text-slate-400"
+                            }
+                          >
+                            <IconoSalaUX
+                              nombre={
+                                camaraEnLinea ? "videocam" : "videocam_off"
+                              }
+                            />
+                          </span>
+                          <span
+                            role="img"
+                            aria-label={
+                              microfonoEnLinea === null
+                                ? "Micrófono sin informar"
+                                : microfonoEnLinea
+                                  ? "Micrófono encendido"
+                                  : "Micrófono apagado"
+                            }
+                            className={
+                              microfonoEnLinea
+                                ? "text-emerald-400"
+                                : "text-slate-400"
+                            }
+                          >
+                            <IconoSalaUX
+                              nombre={microfonoEnLinea ? "mic" : "mic_off"}
+                            />
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </aside>
         )}
       </div>
 
-      <Modal open={Boolean(avisoPermisos)} title={avisoPermisos?.length === 1 ? `Activa tu ${nombreSolicitud}` : "Activa tu cámara y micrófono"}
-        onClose={() => setAvisoPermisos(null)} showClose
-        description={avisoPermisos?.length === 1 ? `Study Room necesita permiso para usar tu ${nombreSolicitud}.` : "Para que tus compañeros puedan verte y escucharte en tiempo real, Study Room necesita permiso para usar tu cámara y micrófono."}
-        titleIcon={<span className="grid size-10 shrink-0 place-items-center rounded-lg border border-blue-500/35 bg-blue-500/10 text-blue-300"><IconoSalaUX nombre="video_camera_front" /></span>}>
+      <Modal
+        open={Boolean(avisoPermisos)}
+        title={
+          avisoPermisos?.length === 1
+            ? `Activa tu ${nombreSolicitud}`
+            : "Activa tu cámara y micrófono"
+        }
+        onClose={() => setAvisoPermisos(null)}
+        showClose
+        description={
+          avisoPermisos?.length === 1
+            ? `Study Room necesita permiso para usar tu ${nombreSolicitud}.`
+            : "Para que tus compañeros puedan verte y escucharte en tiempo real, Study Room necesita permiso para usar tu cámara y micrófono."
+        }
+        titleIcon={
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-blue-500/35 bg-blue-500/10 text-blue-300">
+            <IconoSalaUX nombre="video_camera_front" />
+          </span>
+        }
+      >
         <p className="flex gap-2 rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-fondo)] p-3 text-sm text-slate-300">
-          <IconoSalaUX nombre="shield" className="text-emerald-400" /> Mientras no transmitas, los demás verán tu avatar y podrás seguir usando el chat normalmente.
+          <IconoSalaUX nombre="shield" className="text-emerald-400" /> Mientras
+          no transmitas, los demás verán tu avatar y podrás seguir usando el
+          chat normalmente.
         </p>
         <div className="flex flex-col gap-2">
-          <Button className="min-h-12" onClick={() => { if (avisoPermisos) activarMedios(avisoPermisos); setAvisoPermisos(null); }}>
+          <Button
+            className="min-h-12"
+            onClick={() => {
+              if (avisoPermisos) activarMedios(avisoPermisos);
+              setAvisoPermisos(null);
+            }}
+          >
             <IconoSalaUX nombre="videocam" /> Activar {nombreSolicitud}
           </Button>
-          <Button variant="secondary" className="min-h-12" onClick={() => setAvisoPermisos(null)}>Continuar sin activar dispositivos</Button>
+          <Button
+            variant="secondary"
+            className="min-h-12"
+            onClick={() => setAvisoPermisos(null)}
+          >
+            Continuar sin activar dispositivos
+          </Button>
         </div>
       </Modal>
 
-      <Modal open={Boolean(primerFallo) && !solicitandoMedios && !avisoPermisos && !leaveOpen && !editOpen && !deleteOpen}
-        title={tipoFallo === "denegado" ? `Permisos de ${nombreFallo} denegados` : tipoFallo === "ausente" ? "Dispositivo no encontrado" : tipoFallo === "ocupado" ? "Dispositivo ocupado" : "No se pudo activar el dispositivo"}
-        onClose={descartarFallos} tone="danger" showClose
-        description={fallosDelModal.length > 1 && tipoFallo === "denegado" ? "Bloqueaste el acceso a tu cámara y micrófono. Aún puedes permanecer en la sala usando tu avatar y el chat." : primerFallo?.fallo.mensaje}
-        titleIcon={<span className="grid size-10 shrink-0 place-items-center rounded-lg border border-red-500/35 bg-red-500/10 text-red-300"><IconoSalaUX nombre="block" /></span>}>
-        {tipoFallo && tipoFallo !== "otro" && <div className="rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-fondo)] p-3 text-sm text-slate-300">
-          <p className="font-semibold text-white">{tipoFallo === "denegado" ? "Cómo habilitarlos en tu navegador:" : "Cómo resolverlo:"}</p>
-          <ol className="mt-1 list-decimal space-y-1 pl-5">
-            {tipoFallo === "denegado" ? <>
-              <li>Abre los permisos de este sitio desde el ícono en la barra de direcciones.</li>
-              <li>Cambia el acceso a {nombreFallo} a <strong>Permitir</strong>.</li>
-            </> : tipoFallo === "ocupado" ? <>
-              <li>Cierra las aplicaciones que usan el dispositivo, como Zoom, Meet u OBS.</li>
-              <li>Comprueba que esté disponible en los ajustes del sistema.</li>
-            </> : <li>Conecta el dispositivo o selecciona otro en los ajustes del navegador o del sistema.</li>}
-            <li>Pulsa <strong>Reintentar</strong>.</li>
-          </ol>
-        </div>}
+      <Modal
+        open={
+          Boolean(primerFallo) &&
+          !solicitandoMedios &&
+          !avisoPermisos &&
+          !leaveOpen &&
+          !editOpen &&
+          !deleteOpen
+        }
+        title={
+          tipoFallo === "denegado"
+            ? `Permisos de ${nombreFallo} denegados`
+            : tipoFallo === "ausente"
+              ? "Dispositivo no encontrado"
+              : tipoFallo === "ocupado"
+                ? "Dispositivo ocupado"
+                : "No se pudo activar el dispositivo"
+        }
+        onClose={descartarFallos}
+        tone="danger"
+        showClose
+        description={
+          fallosDelModal.length > 1 && tipoFallo === "denegado"
+            ? "Bloqueaste el acceso a tu cámara y micrófono. Aún puedes permanecer en la sala usando tu avatar y el chat."
+            : primerFallo?.fallo.mensaje
+        }
+        titleIcon={
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-red-500/35 bg-red-500/10 text-red-300">
+            <IconoSalaUX nombre="block" />
+          </span>
+        }
+      >
+        {tipoFallo && tipoFallo !== "otro" && (
+          <div className="rounded-lg border border-[var(--sala-borde)] bg-[var(--sala-fondo)] p-3 text-sm text-slate-300">
+            <p className="font-semibold text-white">
+              {tipoFallo === "denegado"
+                ? "Cómo habilitarlos en tu navegador:"
+                : "Cómo resolverlo:"}
+            </p>
+            <ol className="mt-1 list-decimal space-y-1 pl-5">
+              {tipoFallo === "denegado" ? (
+                <>
+                  <li>
+                    Abre los permisos de este sitio desde el ícono en la barra
+                    de direcciones.
+                  </li>
+                  <li>
+                    Cambia el acceso a {nombreFallo} a <strong>Permitir</strong>
+                    .
+                  </li>
+                </>
+              ) : tipoFallo === "ocupado" ? (
+                <>
+                  <li>
+                    Cierra las aplicaciones que usan el dispositivo, como Zoom,
+                    Meet u OBS.
+                  </li>
+                  <li>
+                    Comprueba que esté disponible en los ajustes del sistema.
+                  </li>
+                </>
+              ) : (
+                <li>
+                  Conecta el dispositivo o selecciona otro en los ajustes del
+                  navegador o del sistema.
+                </li>
+              )}
+              <li>
+                Pulsa <strong>Reintentar</strong>.
+              </li>
+            </ol>
+          </div>
+        )}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" className="min-h-12" onClick={descartarFallos}>Continuar con avatar y chat</Button>
-          <Button className="min-h-12" onClick={() => { descartarFallos(); activarMedios(fallosDelModal.map(({ dispositivo }) => dispositivo)); }}><IconoSalaUX nombre="refresh" /> Reintentar</Button>
+          <Button
+            variant="secondary"
+            className="min-h-12"
+            onClick={descartarFallos}
+          >
+            Continuar con avatar y chat
+          </Button>
+          <Button
+            className="min-h-12"
+            onClick={() => {
+              descartarFallos();
+              activarMedios(
+                fallosDelModal.map(({ dispositivo }) => dispositivo),
+              );
+            }}
+          >
+            <IconoSalaUX nombre="refresh" /> Reintentar
+          </Button>
         </div>
       </Modal>
 
@@ -2129,7 +3291,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             description="Actualiza el nombre de tu sala de estudio."
           >
             <form onSubmit={saveRoom} noValidate className="space-y-4">
-              {editError && <StatusMessage type="error">{editError}</StatusMessage>}
+              {editError && (
+                <StatusMessage type="error">{editError}</StatusMessage>
+              )}
               <TextField
                 id="editar-sala-nombre"
                 label="Nombre de la sala"
@@ -2144,10 +3308,20 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 helpText={`Máximo 50 caracteres (${editName.trim().length}/50).`}
               />
               <div className="flex flex-col-reverse gap-2.5 border-t border-[#1c2b3c] pt-4 sm:flex-row sm:justify-end">
-                <Button variant="secondary" onClick={() => setEditOpen(false)} disabled={savingRoom}>Cancelar</Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => setEditOpen(false)}
+                  disabled={savingRoom}
+                >
+                  Cancelar
+                </Button>
                 <Button type="submit" disabled={savingRoom}>
                   {savingRoom && <Spinner />}
-                  {savingRoom ? "Guardando…" : editError ? "Reintentar" : "Guardar cambios"}
+                  {savingRoom
+                    ? "Guardando…"
+                    : editError
+                      ? "Reintentar"
+                      : "Guardar cambios"}
                 </Button>
               </div>
             </form>
@@ -2161,15 +3335,32 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             title="¿Eliminar sala?"
             description="Esta acción es permanente e irreversible."
           >
-            {deleteError && <StatusMessage type="error">{deleteError}</StatusMessage>}
+            {deleteError && (
+              <StatusMessage type="error">{deleteError}</StatusMessage>
+            )}
             <p className="text-sm text-slate-300">
-              Esta acción eliminará la sala y redirigirá a todos los participantes conectados al panel.
+              Esta acción eliminará la sala y redirigirá a todos los
+              participantes conectados al panel.
             </p>
             <div className="flex flex-col-reverse gap-2.5 border-t border-[#1c2b3c] pt-4 sm:flex-row sm:justify-end">
-              <Button variant="secondary" onClick={() => setDeleteOpen(false)} disabled={deletingRoom}>Cancelar</Button>
-              <Button className="!bg-red-600 hover:!bg-red-700" onClick={() => void confirmDeleteRoom()} disabled={deletingRoom}>
+              <Button
+                variant="secondary"
+                onClick={() => setDeleteOpen(false)}
+                disabled={deletingRoom}
+              >
+                Cancelar
+              </Button>
+              <Button
+                className="!bg-red-600 hover:!bg-red-700"
+                onClick={() => void confirmDeleteRoom()}
+                disabled={deletingRoom}
+              >
                 {deletingRoom && <Spinner />}
-                {deletingRoom ? "Eliminando…" : deleteError ? "Reintentar" : "Eliminar sala"}
+                {deletingRoom
+                  ? "Eliminando…"
+                  : deleteError
+                    ? "Reintentar"
+                    : "Eliminar sala"}
               </Button>
             </div>
           </Modal>
@@ -2184,19 +3375,35 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         title="¿Dejar de compartir pantalla?"
         description="Tu pantalla dejará de mostrarse a los demás participantes. Si tu cámara estaba encendida, volverá a transmitirse."
         showClose
-        titleIcon={<span className="grid size-10 shrink-0 place-items-center rounded-lg border border-red-500/35 bg-red-500/10 text-red-300"><IconoSalaUX nombre="screen_share" /></span>}
+        titleIcon={
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-red-500/35 bg-red-500/10 text-red-300">
+            <IconoSalaUX nombre="screen_share" />
+          </span>
+        }
       >
-        {errorPantalla && <StatusMessage type="error">{errorPantalla}</StatusMessage>}
+        {errorPantalla && (
+          <StatusMessage type="error">{errorPantalla}</StatusMessage>
+        )}
         <div className="flex flex-col-reverse gap-2.5 border-t border-[#1c2b3c] pt-4 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={() => setConfirmarDetenerPantalla(false)} disabled={pantallaCargando}>
+          <Button
+            variant="secondary"
+            onClick={() => setConfirmarDetenerPantalla(false)}
+            disabled={pantallaCargando}
+          >
             Cancelar
           </Button>
           <Button
             onClick={() => void detenerPantalla("stopped", true)}
-            disabled={pantallaCargando || (!capturaPantalla && !presentacionLocal)}
+            disabled={
+              pantallaCargando || (!capturaPantalla && !presentacionLocal)
+            }
             className="!bg-red-700 hover:!bg-red-800"
           >
-            {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" />}
+            {pantallaCargando ? (
+              <Spinner />
+            ) : (
+              <IconoSalaUX nombre="screen_share" />
+            )}
             {pantallaCargando ? "Finalizando…" : "Detener presentación"}
           </Button>
         </div>
@@ -2209,14 +3416,21 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         title="¿Salir de la sala?"
         description="Tu cámara y micrófono se detendrán y dejarás de aparecer para los demás participantes."
         showClose
-        titleIcon={<span className="grid size-10 shrink-0 place-items-center rounded-lg border border-red-500/35 bg-red-500/10 text-red-300"><IconoSalaUX nombre="logout" /></span>}
+        titleIcon={
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-red-500/35 bg-red-500/10 text-red-300">
+            <IconoSalaUX nombre="logout" />
+          </span>
+        }
       >
         <div className="flex flex-col-reverse gap-2.5 border-t border-[#1c2b3c] pt-4 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={() => setLeaveOpen(false)}>Permanecer en la sala</Button>
-          <Button className="!bg-red-700 hover:!bg-red-800" onClick={leaveRoom}>Confirmar y salir</Button>
+          <Button variant="secondary" onClick={() => setLeaveOpen(false)}>
+            Permanecer en la sala
+          </Button>
+          <Button className="!bg-red-700 hover:!bg-red-800" onClick={leaveRoom}>
+            Confirmar y salir
+          </Button>
         </div>
       </Modal>
     </section>
   );
 }
-

@@ -68,8 +68,58 @@
   padding-bottom: max(.375rem, env(safe-area-inset-bottom));
 }
 
+.sala-control-principal {
+  border-radius: .75rem;
+  box-shadow: inset 0 1px rgb(255 255 255 / 8%);
+}
+
+.sala-ondas {
+  display: inline-flex;
+  width: 16px;
+  height: 1.25rem;
+  flex: 0 0 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sala-ondas > span {
+  flex: 0 0 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: #6ee7b7;
+}
+
+.sala-ondas--hablando > span {
+  height: 5px;
+  border-radius: 9999px;
+  transform-origin: center;
+  animation: sala-onda 700ms ease-in-out infinite alternate;
+}
+
+.sala-ondas--hablando > span:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.sala-ondas--hablando > span:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+@keyframes sala-onda {
+  to {
+    transform: scaleY(2.6);
+  }
+}
+
 .sala-panel {
   bottom: calc(3.75rem + max(.375rem, env(safe-area-inset-bottom)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sala-ondas--hablando > span {
+    animation: none;
+    transform: scaleY(1.8);
+  }
 }
 
 @media (width >= 768px) {

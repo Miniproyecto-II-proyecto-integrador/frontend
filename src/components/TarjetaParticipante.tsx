@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import Avatar from "./Avatar";
 import Button from "./Button";
+import IndicadorActividadVoz from "./IndicadorActividadVoz";
 import IconoSalaUX from "./IconoSalaUX";
+import { useDeteccionVoz } from "../hooks/useDeteccionVoz";
 
 type Props = {
   nombre: string;
   avatar?: string | null;
   stream: MediaStream | null;
+  hablando?: boolean;
   camara: boolean | null;
   microfono: boolean | null;
   estado?: string;
@@ -22,6 +25,7 @@ export default function TarjetaParticipante({
   nombre,
   avatar,
   stream,
+  hablando: hablandoLocal = false,
   camara,
   microfono,
   estado,
@@ -36,12 +40,14 @@ export default function TarjetaParticipante({
   const audioRef = useRef<HTMLAudioElement>(null);
   const [audioBloqueado, setAudioBloqueado] = useState<MediaStream | null>(null);
   const pistaAudio = local ? undefined : stream?.getAudioTracks()[0];
+  const hablandoRemoto = useDeteccionVoz(!local && microfono === true ? pistaAudio ?? null : null);
+  const hablando = local ? hablandoLocal : hablandoRemoto;
   const nombreVisible = nombre.trim() || "Usuario";
   const visible = Boolean(!compartiendoPantalla && !camaraPausada && camara && stream?.getVideoTracks().length);
   const estadoCamara = camaraPausada
     ? "cámara pausada mientras presenta"
     : camara === null ? "cámara sin informar" : camara ? "cámara encendida" : "cámara apagada";
-  const estadoMicrofono = microfono === null ? "micrófono sin informar" : microfono ? "micrófono encendido" : "micrófono apagado";
+  const estadoMicrofono = microfono === null ? "micrófono sin informar" : microfono ? hablando ? "micrófono encendido, hablando" : "micrófono encendido" : "micrófono apagado";
   const iniciales = nombreVisible.split(/\s+/).filter((parte) => !parte.startsWith("(")).slice(0, 2).map((parte) => Array.from(parte)[0]).join("").toLocaleUpperCase("es-CO");
 
   useEffect(() => {
@@ -127,8 +133,9 @@ export default function TarjetaParticipante({
           <span role="img" aria-label={estadoCamara} title={estadoCamara} className={`rounded border px-1 ${camara ? "border-emerald-600/60 bg-emerald-950 text-emerald-300" : "border-[#26384b] text-slate-400"}`}>
             <IconoSalaUX nombre={camara ? "videocam" : "videocam_off"} />
           </span>
-          <span role="img" aria-label={estadoMicrofono} title={estadoMicrofono} className={`rounded border px-1 ${microfono ? "border-emerald-600/60 bg-emerald-950 text-emerald-300" : microfono === false ? "border-red-500/40 bg-red-950/50 text-red-300" : "border-[#26384b] text-slate-400"}`}>
+          <span role="img" aria-label={estadoMicrofono} title={estadoMicrofono} className={`inline-flex items-center gap-1 rounded border px-1 ${microfono ? "border-emerald-600/60 bg-emerald-950 text-emerald-300" : microfono === false ? "border-red-500/40 bg-red-950/50 text-red-300" : "border-[#26384b] text-slate-400"}`}>
             <IconoSalaUX nombre={microfono ? "mic" : "mic_off"} />
+            <IndicadorActividadVoz activo={microfono === true} hablando={hablando} />
           </span>
         </div>
       </div>
