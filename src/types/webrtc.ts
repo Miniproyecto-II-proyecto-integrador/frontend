@@ -33,6 +33,7 @@ type EventosServidor = {
   "webrtc:peers": (payload: Sala & { peers: ConexionRemota[] }) => void;
   "webrtc:peer-joined": (payload: Sala & ConexionRemota) => void;
   "webrtc:peer-left": (payload: Sala & { socketId: string }) => void;
+  "webrtc:signal-error": (payload: Sala & { targetId: string; code: "PEER_LEFT" }) => void;
   "webrtc:signal": (payload: Sala & { fromId: string; signal: SenalWebRTC }) => void;
   "media:state": (payload: Sala & EstadoMedios & { socketId: string }) => void;
   "screen:state": (payload: EstadoPantalla) => void;
@@ -42,6 +43,7 @@ type EventosServidor = {
   "room:deleted": (payload: Sala) => void;
   "room:error": (payload: { roomId?: string; code: string; message: string }) => void;
   "presence:update": (payload: Sala & UsuarioPresente & { status: "online" | "offline" }) => void;
+  "presence:count": (payload: Sala & { count: number }) => void;
   "message:new": (payload: MensajeSala) => void;
 };
 
@@ -60,6 +62,10 @@ type EventosCliente = {
   ) => void;
   "screen:stop": (
     payload: Sala & { reason?: "stopped" | "lost" },
+    ack?: (respuesta: RespuestaAck) => void,
+  ) => void;
+  "presence:watch": (
+    payload: { roomIds: string[] },
     ack?: (respuesta: RespuestaAck) => void,
   ) => void;
 };

@@ -69,6 +69,14 @@ export default function Layout() {
 
   return (
     <div className={`${roomPage ? 'h-[100dvh] min-h-0 overflow-hidden' : 'min-h-screen'} w-full bg-[#070b14] text-slate-200 flex flex-col font-sans`}>
+      {!roomPage && (
+        <a
+          href="#contenido-principal"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-[#2563eb] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+        >
+          Saltar al contenido
+        </a>
+      )}
       {/* Encabezado / Navegación */}
       {!authPage && !roomPage && (
         <header className="w-full border-b border-slate-800/80 bg-[#0b101e] px-4 py-3.5 sm:px-6 lg:px-8">
@@ -171,7 +179,7 @@ export default function Layout() {
             </div>
           </div>
           <nav
-            aria-label="Navegación principal"
+            aria-label="Navegación principal móvil"
             className="mx-auto mt-3 flex w-full max-w-7xl items-center justify-between gap-1 border-t border-slate-800/80 pt-2 text-xs md:hidden"
           >
             {navigationItems.map(({ to, label, end }) => (
@@ -195,14 +203,26 @@ export default function Layout() {
       )}
 
       {/* Contenido Principal de cada Ruta */}
-      <main className={`flex-1 w-full flex flex-col${roomPage ? ' min-h-0' : ''}`}>
+      <main id="contenido-principal" tabIndex={-1} className={`flex-1 w-full flex flex-col${roomPage ? ' min-h-0' : ''}`}>
         <Outlet />
       </main>
 
       {/* Pie de página */}
-      {!authPage && !roomPage && <footer className="w-full bg-[#090d19] border-t border-slate-800/70 py-5 px-6 text-center text-xs text-slate-500">
-        &copy; {new Date().getFullYear()} Study Room · Espacio digital de estudio colaborativo
-      </footer>}
+      {!authPage && !roomPage && (
+        <footer className="w-full bg-[#090d19] border-t border-slate-800/70 py-5 px-6 text-center text-xs text-slate-300">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <span>&copy; {new Date().getFullYear()} Study Room · Espacio digital de estudio colaborativo</span>
+            {location.pathname === '/' && (
+              <Link
+                to="/declaracion-accesibilidad"
+                className="text-blue-300 underline underline-offset-4 transition-colors hover:text-white"
+              >
+                Declaración de accesibilidad
+              </Link>
+            )}
+          </div>
+        </footer>
+      )}
 
       <Modal
         open={logoutDialogOpen}

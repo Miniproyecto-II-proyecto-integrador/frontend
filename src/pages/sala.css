@@ -60,6 +60,10 @@
   justify-self: center;
 }
 
+.sala-presentacion-participantes > article {
+  min-width: 0;
+}
+
 .sala-barra {
   padding-bottom: max(.375rem, env(safe-area-inset-bottom));
 }
@@ -70,4 +74,13 @@
 
 @media (width >= 768px) {
   .sala-barra { padding-bottom: .75rem; }
+
+  .sala-presentacion-participantes {
+    grid-auto-rows: max-content;
+  }
+
+  .sala-presentacion-participantes .sala-participante-media {
+    flex: none;
+    aspect-ratio: 16 / 9;
+  }
 }

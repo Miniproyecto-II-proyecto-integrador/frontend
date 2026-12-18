@@ -17,6 +17,8 @@ type Par = {
   ultimaOferta: string | null;
 };
 
+type MostrarError = (error: string, autocerrar?: boolean) => void;
+
 const TIPOS = ["audio", "video"] as const;
 const MAX_SENALES_EN_ESPERA = 128;
 const TIMEOUT_SENALES_INICIALES_MS = 10_000;
@@ -35,7 +37,7 @@ function gestionarLlamada(
   roomId: string,
   obtenerPistas: () => Pistas,
   mostrarPares: (pares: VistaConexion[]) => void,
-  mostrarError: (error: string) => void,
+  mostrarError: MostrarError,
 ) {
   const pares = new Map<string, Par>();
   const senalesPrevias: { fromId: string; signal: SenalWebRTC }[] = [];
@@ -317,6 +319,15 @@ function gestionarLlamada(
     }
     if (admitido) mostrar();
   };
+  const alErrorSenal = (payload: {
+    roomId: string;
+    targetId: string;
+    code: "PEER_LEFT";
+  }) => {
+    if (payload.roomId !== roomId || payload.code !== "PEER_LEFT") return;
+    alSalirPar({ roomId: payload.roomId, socketId: payload.targetId });
+    mostrarError("El participante al que intentas conectar ya no está en la sala.", true);
+  };
   const alRecibirSenal = (payload: { roomId: string; fromId: string; signal: SenalWebRTC }) => {
     if (payload.roomId !== roomId || payload.fromId === socket.id) return;
     const par = pares.get(payload.fromId);
@@ -345,6 +356,7 @@ function gestionarLlamada(
   socket.on("webrtc:peers", alRecibirPares);
   socket.on("webrtc:peer-joined", alEntrarPar);
   socket.on("webrtc:peer-left", alSalirPar);
+  socket.on("webrtc:signal-error", alErrorSenal);
   socket.on("webrtc:signal", alRecibirSenal);
   socket.on("media:state", alCambiarMedios);
   socket.on("room:joined", alConfirmarIngreso);
@@ -411,6 +423,7 @@ function gestionarLlamada(
       socket.off("webrtc:peers", alRecibirPares);
       socket.off("webrtc:peer-joined", alEntrarPar);
       socket.off("webrtc:peer-left", alSalirPar);
+      socket.off("webrtc:signal-error", alErrorSenal);
       socket.off("webrtc:signal", alRecibirSenal);
       socket.off("media:state", alCambiarMedios);
       socket.off("room:joined", alConfirmarIngreso);
@@ -433,11 +446,15 @@ export function useWebRTC(audio: MediaStreamTrack | null, video: MediaStreamTrac
     sesion.current?.actualizarPistas();
   }, [audio, video]);
 
-  const vincularWebRTC = useCallback((socket: SocketSala, roomId: string) => {
+  const vincularWebRTC = useCallback((
+    socket: SocketSala,
+    roomId: string,
+    mostrarError: MostrarError = setErrorMultimedia,
+  ) => {
     sesion.current?.cerrar();
     setPares([]);
     setErrorMultimedia("");
-    const nueva = gestionarLlamada(socket, roomId, () => pistas.current, setPares, setErrorMultimedia);
+    const nueva = gestionarLlamada(socket, roomId, () => pistas.current, setPares, mostrarError);
     sesion.current = nueva;
     return () => {
       if (sesion.current === nueva) sesion.current = null;
