@@ -14,6 +14,7 @@ import {
 } from "../auth/rooms";
 import Avatar from "../components/Avatar";
 import Button from "../components/Button";
+import IndicadorActividadVoz from "../components/IndicadorActividadVoz";
 import IconoSalaUX from "../components/IconoSalaUX";
 import Modal from "../components/Modal";
 import Spinner from "../components/Spinner";
@@ -22,6 +23,7 @@ import TarjetaParticipante from "../components/TarjetaParticipante";
 import TextField from "../components/TextField";
 import VideoCompartido from "../components/VideoCompartido";
 import { IconoChat } from "../components/icons";
+import { useDeteccionVoz } from "../hooks/useDeteccionVoz";
 import { useMediosLocales, type Dispositivo, type EstadoMedio } from "../hooks/useMediosLocales";
 import { ERRORES_MULTIMEDIA, useWebRTC } from "../hooks/useWebRTC";
 import type { PresentadorPantalla, SocketSala } from "../types/webrtc";
@@ -156,12 +158,13 @@ function RelojSala({ desde }: { desde: number | null }) {
   return <b className="font-mono text-white">{desde === null ? "—:—" : `${String(Math.floor(segundos / 60)).padStart(2, "0")}:${String(segundos % 60).padStart(2, "0")}`}</b>;
 }
 
-function BotonMedioLocal({ dispositivo, estado, onClick, pausado = false, bloqueadaPorPantalla = false }: {
+function BotonMedioLocal({ dispositivo, estado, onClick, pausado = false, bloqueadaPorPantalla = false, hablando = false }: {
   dispositivo: Dispositivo;
   estado: EstadoMedio["estado"];
   onClick: () => void;
   pausado?: boolean;
   bloqueadaPorPantalla?: boolean;
+  hablando?: boolean;
 }) {
   const camaraPausada = dispositivo === "camara" && pausado;
   const camaraBloqueada = dispositivo === "camara" && (bloqueadaPorPantalla || pausado);
@@ -188,15 +191,15 @@ function BotonMedioLocal({ dispositivo, estado, onClick, pausado = false, bloque
       aria-busy={solicitando}
       disabled={solicitando || etiquetaBloqueada}
       onClick={onClick}
-      className="min-h-12 min-w-0 !gap-1 !bg-[var(--sala-control)] !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs"
+      className={`sala-control-principal min-h-14 min-w-0 !gap-1 !px-1 !py-1.5 !text-[11px] max-md:!flex-col md:!min-h-12 md:!px-3 md:!text-xs ${activo ? "!border-emerald-500/60 !bg-emerald-950/70 !text-emerald-50" : "!border-slate-500/50 !bg-slate-800 !text-white hover:!bg-slate-700"} ${etiquetaBloqueada ? "!bg-amber-950/50 !text-amber-100" : ""}`}
     >
-      {solicitando ? <Spinner /> : <IconoSalaUX nombre={icono} className={etiquetaBloqueada ? "text-amber-300" : activo ? "text-emerald-400" : "text-red-300"} />}
-      <span className="md:hidden" aria-hidden="true">
-        {camaraPausada ? "Pausada" : etiquetaBloqueada ? "No disponible" : esCamara
-          ? `Cám. ${activo ? "encendida" : "apagada"}`
-          : `Mic. ${activo ? "encendido" : "apagado"}`}
+      <span className="flex items-center justify-center gap-1">
+        {solicitando ? <Spinner /> : <IconoSalaUX nombre={icono} className={`text-xl ${etiquetaBloqueada ? "text-amber-300" : activo ? "text-emerald-300" : "text-red-300"}`} />}
+        {dispositivo === "microfono" && <IndicadorActividadVoz activo={activo} hablando={hablando} />}
       </span>
-      <span className="hidden md:inline">{camaraPausada ? "Cámara pausada" : etiquetaBloqueada ? "Cámara no disponible" : solicitando ? "Solicitando…" : `${nombre} ${activo ? (esCamara ? "encendida" : "encendido") : (esCamara ? "apagada" : "apagado")}`}</span>
+      <span className="truncate">
+        {camaraPausada ? "Cámara pausada" : etiquetaBloqueada ? "Cámara no disponible" : solicitando ? "Solicitando…" : nombre}
+      </span>
     </Button>
   );
 }
@@ -245,6 +248,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   const { camara, microfono, alternar, liberarTodos } = useMediosLocales(claveMedios);
   const videoLocal = camara.estado === "activo" ? camara.stream : null;
   const audioLocal = microfono.estado === "activo" ? microfono.stream : null;
+  const pistaAudioLocal = audioLocal?.getAudioTracks()[0] ?? null;
+  const hablando = useDeteccionVoz(pistaAudioLocal);
   const {
     pares,
     errorMultimedia,
@@ -254,7 +259,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     reemplazarPistaVideo,
     restaurarPistaVideo,
   } = useWebRTC(
-    audioLocal?.getAudioTracks()[0] ?? null, videoLocal?.getVideoTracks()[0] ?? null,
+    pistaAudioLocal, videoLocal?.getVideoTracks()[0] ?? null,
   );
 
   const socketRef = useRef<SocketSala | null>(null);
@@ -1417,6 +1422,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         nombre={nombreLocal === "Tú" ? "Tú" : `${nombreLocal} (Tú)`}
         avatar={avatarLocal}
         stream={videoLocal}
+        hablando={hablando}
         camara={camara.estado === "activo" && !camaraPausadaPorPantalla}
         microfono={microfono.estado === "activo"}
         anfitrion={owner}
@@ -1772,11 +1778,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             )}
           </div>
 
-          <nav aria-label="Controles de la sala" className="sala-barra relative z-50 grid shrink-0 grid-cols-5 gap-1 border-t border-[var(--sala-borde)] bg-[var(--sala-panel)] p-1.5 md:z-auto md:mx-5 md:mb-5 md:flex md:flex-wrap md:justify-center md:gap-2 md:rounded-lg md:border md:p-3">
+          <nav aria-label="Controles de la sala" className="sala-barra relative z-50 grid shrink-0 grid-cols-5 gap-1.5 border-t border-[var(--sala-borde)] bg-[var(--sala-panel)] p-2 md:z-auto md:mx-5 md:mb-5 md:flex md:flex-wrap md:justify-center md:gap-2 md:rounded-lg md:border md:p-3">
             {DISPOSITIVOS.map((dispositivo) => (
               <BotonMedioLocal key={dispositivo} dispositivo={dispositivo} estado={medios[dispositivo].estado}
                 pausado={dispositivo === "camara" && camaraPausadaPorPantalla}
                 bloqueadaPorPantalla={dispositivo === "camara" && bloquearCamaraPorPresentacion}
+                hablando={dispositivo === "microfono" && hablando}
                 onClick={() => medios[dispositivo].estado === "activo" ? void alternar(dispositivo) : solicitarMedios([dispositivo])} />
             ))}
             <Button
@@ -1792,10 +1799,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               aria-pressed={presentacionLocal}
               aria-busy={pantallaCargando}
               onClick={() => presentacionLocal ? setConfirmarDetenerPantalla(true) : void iniciarPantalla()}
-              className={`min-h-12 min-w-0 !gap-1 !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs ${presentacionLocal ? "!bg-red-700 hover:!bg-red-800" : "!bg-[var(--sala-control)]"}`}>
-              {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" className={presentacionLocal ? "text-white" : "text-blue-300"} />}
-              <span className="md:hidden">{pantallaCargando ? presentacionLocal ? "Deteniendo…" : "Preparando…" : presentacionLocal ? "Detener" : !pantallaDisponible || preview ? "No disponible" : "Pantalla"}</span>
-              <span className="hidden md:inline">{pantallaCargando ? presentacionLocal ? "Finalizando…" : "Iniciando…" : !pantallaDisponible || preview ? "Pantalla no disponible" : presentadorPantalla && !presentacionLocal ? "Pantalla ocupada" : presentacionLocal ? "Dejar de compartir" : "Compartir pantalla"}</span>
+              className={`sala-control-principal min-h-14 min-w-0 !gap-1 !px-1 !py-1.5 !text-[11px] max-md:!flex-col md:!min-h-12 md:!px-3 md:!text-xs ${presentacionLocal ? "!border-red-500/60 !bg-red-800 !text-white hover:!bg-red-700" : "!border-blue-500/60 !bg-blue-950/70 !text-white hover:!bg-blue-900"}`}>
+              {pantallaCargando ? <Spinner /> : <IconoSalaUX nombre="screen_share" className="text-xl text-blue-200" />}
+              <span className="truncate md:hidden">{pantallaCargando ? presentacionLocal ? "Deteniendo…" : "Preparando…" : presentacionLocal ? "Detener" : !pantallaDisponible || preview ? "No disponible" : "Pantalla"}</span>
+              <span className="hidden truncate md:inline">{pantallaCargando ? presentacionLocal ? "Finalizando…" : "Iniciando…" : !pantallaDisponible || preview ? "Pantalla no disponible" : presentadorPantalla && !presentacionLocal ? "Pantalla ocupada" : presentacionLocal ? "Dejar de compartir" : "Compartir pantalla"}</span>
             </Button>
             <Button variant={panel === "chat" ? "primary" : "secondary"} aria-label="Chat" aria-controls={panel ? "panel-sala" : undefined} aria-expanded={panel === "chat"}
               onClick={(event) => alternarPanel("chat", event.currentTarget)}
