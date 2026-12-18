@@ -58,6 +58,7 @@ export default function UnirseSalaModal({ open, onClose }: Props) {
     setError("");
     if (!limpio) {
       setError("Escribe el ID de la sala.");
+      document.getElementById("unirse-sala-id")?.focus();
       return;
     }
 
