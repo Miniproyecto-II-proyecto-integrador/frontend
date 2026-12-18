@@ -59,8 +59,10 @@ export default function ElegirUsuario() {
             <p className="break-all text-sm text-slate-300">{user.email}</p>
           </div>
         </div>
-        {success && <StatusMessage type="success">Tu nombre de usuario se guardó correctamente.</StatusMessage>}
-        <form onSubmit={submit} noValidate className="space-y-5">
+        <div role="status" aria-live="polite" aria-atomic="true">
+          {success && <StatusMessage type="success" live={false}>Tu nombre de usuario se guardó correctamente.</StatusMessage>}
+        </div>
+        <form onSubmit={submit} noValidate aria-label="Elegir nombre de usuario" className="space-y-5">
           <TextField
             ref={fieldRef}
             className="!rounded-xl"
@@ -74,7 +76,7 @@ export default function ElegirUsuario() {
             error={error}
             disabled={loading || success}
           />
-          <Button type="submit" className="w-full !rounded-xl !py-3" disabled={loading || success}>
+          <Button type="submit" aria-busy={loading} className="w-full !rounded-xl !py-3" disabled={loading || success}>
             {loading && <Spinner />}
             {loading ? 'Guardando…' : 'Continuar'}
           </Button>

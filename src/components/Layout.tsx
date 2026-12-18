@@ -49,20 +49,22 @@ export default function Layout() {
   useEffect(() => {
     if (rutaAnteriorRef.current === location.pathname) return;
     rutaAnteriorRef.current = location.pathname;
+    if (!document.querySelector('dialog[open]')) {
+      const principal = document.getElementById('contenido-principal');
+      principal?.focus({ preventScroll: true });
+    }
     const timer = window.setTimeout(() => {
-      if (anunciadorRutaRef.current && document.title) {
-        anunciadorRutaRef.current.textContent = '';
+      const anunciador = anunciadorRutaRef.current;
+      if (anunciador && document.title) {
+        const titulo = document.title;
+        anunciador.textContent = '';
         window.requestAnimationFrame(() => {
-          if (anunciadorRutaRef.current) {
-            anunciadorRutaRef.current.textContent = document.title;
+          if (anunciador.isConnected) {
+            anunciador.textContent = titulo;
           }
         });
       }
-      if (!document.querySelector('dialog[open]')) {
-        const principal = document.getElementById('contenido-principal');
-        principal?.focus({ preventScroll: true });
-      }
-    }, 80);
+    }, 150);
     return () => window.clearTimeout(timer);
   }, [location.pathname]);
   const username = profileSummary && user && profileSummary.uid === user.uid
@@ -93,6 +95,7 @@ export default function Layout() {
     <div className={`${roomPage ? 'h-[100dvh] min-h-0 overflow-hidden' : 'min-h-screen'} w-full bg-[#070b14] text-slate-200 flex flex-col font-sans`}>
       <span
         ref={anunciadorRutaRef}
+        role="status"
         aria-live="polite"
         aria-atomic="true"
         className="sr-only"
@@ -192,7 +195,7 @@ export default function Layout() {
                 <>
                   <Link
                     to="/ingreso"
-                    className="font-medium text-slate-300 transition-colors hover:text-white"
+                    className="inline-flex min-h-9 items-center rounded-md px-2.5 py-2 font-medium text-slate-300 transition-colors hover:text-white"
                   >
                     Iniciar sesión
                   </Link>
@@ -240,10 +243,10 @@ export default function Layout() {
         <footer className="w-full bg-[#090d19] border-t border-slate-800/70 py-5 px-6 text-center text-xs text-slate-300">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-4 gap-y-2">
             <span>&copy; {new Date().getFullYear()} Study Room · Espacio digital de estudio colaborativo</span>
-            {location.pathname === '/' && (
+            {['/', '/panel', '/perfil'].includes(location.pathname) && (
               <Link
                 to="/declaracion-accesibilidad"
-                className="text-blue-300 underline underline-offset-4 transition-colors hover:text-white"
+                className="inline-flex min-h-7 items-center py-1 text-blue-300 underline underline-offset-4 transition-colors hover:text-white"
               >
                 Declaración de accesibilidad
               </Link>

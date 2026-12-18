@@ -16,7 +16,7 @@ export default function Ayuda() {
         <div className="mt-6 border-t border-[#1c2b3c] pt-4">
           <Link
             to="/declaracion-accesibilidad"
-            className="text-sm font-medium text-blue-300 underline underline-offset-4 hover:text-white"
+            className="inline-flex min-h-8 items-center py-1 text-sm font-medium text-blue-300 underline underline-offset-4 hover:text-white"
           >
             Declaración de accesibilidad (WCAG 2.2 AA)
           </Link>

@@ -54,6 +54,7 @@ export default function UnirseSalaModal({ open, onClose }: Props) {
 
   async function unir(event: FormEvent) {
     event.preventDefault();
+    if (connecting || success) return;
     const limpio = roomId.trim();
     setError("");
     if (!limpio) {
@@ -204,14 +205,21 @@ export default function UnirseSalaModal({ open, onClose }: Props) {
             setError("");
           }}
           error={error || undefined}
-          disabled={connecting}
+          readOnly={connecting || success}
+          disabled={success}
           autoComplete="off"
         />
         <div className="flex flex-col-reverse gap-2.5 border-t border-[#1c2b3c] pt-4 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={cerrar} disabled={connecting || success}>
             Cancelar
           </Button>
-          <Button type="submit" disabled={connecting || success}>
+          <Button
+            type="submit"
+            aria-busy={connecting}
+            aria-disabled={connecting || success || undefined}
+            className={connecting ? "cursor-not-allowed opacity-60" : ""}
+            disabled={success}
+          >
             {connecting && <Spinner />}
             {connecting ? "Ingresando…" : error ? "Reintentar" : "Unirse"}
           </Button>

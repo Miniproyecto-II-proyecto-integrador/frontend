@@ -44,6 +44,10 @@ export default function SalaCard({
         botonMenuRef.current?.focus();
         return;
       }
+      if (event.key === "Tab") {
+        setMenuAbierto(false);
+        return;
+      }
       const lista = items();
       if (!lista.length) return;
       const actual = lista.indexOf(document.activeElement as HTMLButtonElement);
@@ -184,13 +188,18 @@ export default function SalaCard({
           <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
             <IconoParticipantes className="size-3.5 shrink-0" />
             <span>
-              {esInvitado
-                ? `Sala activa · Visitada el ${formatoFecha.format(new Date(sala.creadaEn))}`
-                : `${
-                    n === null
-                      ? "— participantes conectados"
-                      : `${n} ${n === 1 ? "participante conectado" : "participantes conectados"}`
-                  } · Creada el ${formatoFecha.format(new Date(sala.creadaEn))}`}
+              {esInvitado ? (
+                `Sala activa · Visitada el ${formatoFecha.format(new Date(sala.creadaEn))}`
+              ) : n === null ? (
+                <>
+                  <span aria-hidden="true">—</span>
+                  <span className="sr-only">Sincronizando</span> participantes
+                  conectados · Creada el{" "}
+                  {formatoFecha.format(new Date(sala.creadaEn))}
+                </>
+              ) : (
+                `${n} ${n === 1 ? "participante conectado" : "participantes conectados"} · Creada el ${formatoFecha.format(new Date(sala.creadaEn))}`
+              )}
             </span>
           </p>
         </div>

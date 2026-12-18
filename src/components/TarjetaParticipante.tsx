@@ -111,7 +111,7 @@ export default function TarjetaParticipante({
             {camaraPausada ? "Cámara pausada" : "Presentando pantalla"}
           </span>}
         </div>}
-        {estado && <div role="status" className="absolute inset-x-1 bottom-1 flex flex-wrap items-center justify-center gap-x-2 rounded-md bg-[#051424]/95 p-1 text-center text-xs text-slate-200">
+        {estado && <div role={reintentar ? "alert" : undefined} className="absolute inset-x-1 bottom-1 flex flex-wrap items-center justify-center gap-x-2 rounded-md bg-[#051424]/95 p-1 text-center text-xs text-slate-200">
           <span>{estado}</span>
           {reintentar && <Button onClick={reintentar} className="!min-h-8 !px-2 !py-1 !text-xs" aria-label={`Reintentar conexión con ${nombreVisible}`}>Reintentar</Button>}
         </div>}

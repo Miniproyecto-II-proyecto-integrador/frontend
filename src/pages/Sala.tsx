@@ -246,7 +246,7 @@ function BotonMedioLocal({
     : etiquetaBloqueada
       ? "Cámara no disponible mientras compartes pantalla"
       : solicitando
-        ? `Solicitando acceso a ${nombre.toLocaleLowerCase("es-CO")}`
+        ? `${nombre}, solicitando acceso`
         : nombre;
   const estadoTexto = esCamara
     ? activo
@@ -288,9 +288,7 @@ function BotonMedioLocal({
           ? "Cámara pausada"
           : etiquetaBloqueada
             ? "Cámara no disponible"
-            : solicitando
-              ? "Solicitando…"
-              : nombre}
+            : nombre}
       </span>
     </Button>
   );
@@ -524,11 +522,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         const activo = usarA
           ? anunciadorAssertiveARef.current
           : anunciadorAssertiveBRef.current;
-        const inactivo = usarA
-          ? anunciadorAssertiveBRef.current
-          : anunciadorAssertiveARef.current;
-        if (inactivo) inactivo.textContent = "";
-        if (activo) activo.textContent = limpio;
+        if (activo) {
+          activo.textContent = "";
+          window.requestAnimationFrame(() => {
+            if (activo.isConnected) activo.textContent = limpio;
+          });
+        }
         return;
       }
       function procesarCola() {
@@ -540,13 +539,14 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         const activo = usarA
           ? anunciadorPoliteARef.current
           : anunciadorPoliteBRef.current;
-        const inactivo = usarA
-          ? anunciadorPoliteBRef.current
-          : anunciadorPoliteARef.current;
-        if (inactivo) inactivo.textContent = "";
-        if (activo) activo.textContent = siguiente;
+        if (activo) {
+          activo.textContent = "";
+          window.requestAnimationFrame(() => {
+            if (activo.isConnected) activo.textContent = siguiente;
+          });
+        }
         if (colaAnunciosRef.current.length > 0) {
-          timerAnuncioRef.current = window.setTimeout(procesarCola, 120);
+          timerAnuncioRef.current = window.setTimeout(procesarCola, 450);
         }
       }
       const cola = colaAnunciosRef.current;
@@ -555,11 +555,15 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         cola.push(limpio);
       }
       if (timerAnuncioRef.current === null) {
-        timerAnuncioRef.current = window.setTimeout(procesarCola, 50);
+        timerAnuncioRef.current = window.setTimeout(procesarCola, 120);
       }
     },
     [],
   );
+
+  function enfocarContenidoSala() {
+    document.getElementById("contenido-sala")?.focus({ preventScroll: true });
+  }
 
   function limpiarErrorMultimediaTimeout() {
     if (errorMultimediaTimeoutRef.current !== null) {
@@ -899,12 +903,14 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
   }, [anunciar, connection, pares, salio, videoLocal, audioLocal]);
 
   useEffect(() => {
-    document.title = preview
-      ? "Vista previa de sala | Study Room"
-      : roomName && roomName !== "Sala de estudio"
-        ? `${roomName} | Study Room`
-        : "Sala | Study Room";
-  }, [preview, roomName]);
+    document.title = salio
+      ? "Has salido de la sala | Study Room"
+      : preview
+        ? "Vista previa de sala | Study Room"
+        : roomName && roomName !== "Sala de estudio"
+          ? `${roomName} | Study Room`
+          : "Sala | Study Room";
+  }, [preview, roomName, salio]);
 
   useEffect(() => {
     const userUid = user?.uid;
@@ -1707,6 +1713,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     setDraft("");
     setSending(true);
     socket.emit("message:send", { roomId: id, content });
+    chatInputRef.current?.focus();
   }
 
   function retryMessage(message: MensajeUI) {
@@ -1727,6 +1734,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
     scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     nearBottomRef.current = true;
     setNewMessages(false);
+    scrollRef.current.focus({ preventScroll: true });
   }
 
   function retryParticipants() {
@@ -2187,7 +2195,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           <button
             type="button"
             aria-label="Cerrar aviso de presentación"
-            onClick={() => setAvisoPantalla("")}
+            onClick={() => {
+              setAvisoPantalla("");
+              enfocarContenidoSala();
+            }}
             className="grid size-8 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
           >
             <IconoSalaUX nombre="close" />
@@ -2195,10 +2206,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
         </div>
       )}
       <div id="a11y-announcer" className="sr-only">
-        <span ref={anunciadorPoliteARef} aria-live="polite" aria-atomic="true" />
-        <span ref={anunciadorPoliteBRef} aria-live="polite" aria-atomic="true" />
-        <span ref={anunciadorAssertiveARef} aria-live="assertive" aria-atomic="true" />
-        <span ref={anunciadorAssertiveBRef} aria-live="assertive" aria-atomic="true" />
+        <span ref={anunciadorPoliteARef} role="status" aria-live="polite" aria-atomic="true" />
+        <span ref={anunciadorPoliteBRef} role="status" aria-live="polite" aria-atomic="true" />
+        <span ref={anunciadorAssertiveARef} role="alert" aria-live="assertive" aria-atomic="true" />
+        <span ref={anunciadorAssertiveBRef} role="alert" aria-live="assertive" aria-atomic="true" />
       </div>
       {avisoPresencia?.roomId === id && (
         <p
@@ -2248,9 +2259,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <button
                 type="button"
                 onClick={() => void copyRoomId("ID copiado")}
-                className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-blue-300 hover:text-white"
+                className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs text-blue-300 hover:text-white"
               >
                 <IconoSalaUX nombre="content_copy" /> Copiar ID
+                <span className="sr-only"> de la sala</span>
               </button>
             </div>
             {owner && (
@@ -2333,7 +2345,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           <span
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border border-current/25 px-2 py-0.5 text-xs ${connectionTone}`}
           >
-            <span className={`size-1.5 rounded-full ${connectionDotTone}`} />
+            <span aria-hidden="true" className={`size-1.5 rounded-full ${connectionDotTone}`} />
             {connection === "conectado" ? "En línea" : connectionLabel}
           </span>
         </div>
@@ -2347,11 +2359,11 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
           <div
             className={`sala-video-layout flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-3 md:p-5 ${panel ? "max-md:invisible" : ""}`}
           >
-            {success && <StatusMessage type="success">{success}</StatusMessage>}
+            {success && <StatusMessage type="success" live={false}>{success}</StatusMessage>}
             {admitido &&
               (connection === "reconectando" || connection === "error") && (
                 <div
-                  role={connection === "error" ? "alert" : "status"}
+                  role={connection === "error" ? "alert" : undefined}
                   className={`flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}
                 >
                   {connection === "error" ? (
@@ -2414,15 +2426,18 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 <Button
                   variant="secondary"
                   onClick={volverAIntentarCompatibilidad}
-                  aria-label="Volver a intentar compartir pantalla"
                   className="min-h-10 shrink-0 !px-2 !py-1 !text-[10px] md:!text-xs"
                 >
                   <span className="md:hidden">Reintentar</span>
                   <span className="hidden md:inline">Volver a intentar</span>
+                  <span className="sr-only"> compartir pantalla</span>
                 </Button>
                 <Button
                   variant="secondary"
-                  onClick={() => setAvisoCompatibilidadVisible(false)}
+                  onClick={() => {
+                    setAvisoCompatibilidadVisible(false);
+                    enfocarContenidoSala();
+                  }}
                   aria-label="Cerrar aviso de compatibilidad para compartir pantalla"
                   className="!size-10 shrink-0 !p-0"
                 >
@@ -2438,10 +2453,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                     <IconoSalaUX nombre="videocam" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p
-                      role="status"
-                      className="text-sm font-semibold text-white"
-                    >
+                    <p className="text-sm font-semibold text-white">
                       {solicitandoMedios ? (
                         `Solicitando acceso a ${nombreDispositivos(DISPOSITIVOS.filter((dispositivo) => medios[dispositivo].estado === "solicitando"))}…`
                       ) : (
@@ -2476,7 +2488,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                     <button
                       type="button"
                       aria-label="Cerrar aviso para activar cámara y micrófono"
-                      onClick={() => setAvisoActivarMediosVisible(false)}
+                      onClick={() => {
+                        setAvisoActivarMediosVisible(false);
+                        enfocarContenidoSala();
+                      }}
                       className="grid size-9 shrink-0 place-items-center rounded-md text-slate-300 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
                     >
                       <IconoSalaUX nombre="close" />
@@ -2497,7 +2512,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 <button
                   type="button"
                   aria-label="Cerrar aviso de conexión multimedia"
-                  onClick={cerrarErrorMultimedia}
+                  onClick={() => {
+                    cerrarErrorMultimedia();
+                    enfocarContenidoSala();
+                  }}
                   className="grid size-9 shrink-0 place-items-center rounded-md text-red-200 hover:bg-red-500/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
                 >
                   <IconoSalaUX nombre="close" />
@@ -2505,7 +2523,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               </div>
             )}
             {errorPantalla && presentadorPantalla && (
-              <StatusMessage type="error">{errorPantalla}</StatusMessage>
+              <StatusMessage type="error" live={false}>{errorPantalla}</StatusMessage>
             )}
             {pantallaCargando && !presentadorPantalla && (
               <div
@@ -2541,7 +2559,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                     <Button onClick={retryParticipants}>Reintentar</Button>
                   </div>
                 ) : (
-                  <div role="status" className="space-y-2">
+                  <div aria-busy="true" className="space-y-2">
                     <Spinner />
                     <h2 className="text-base font-bold text-white">
                       Conectando con el servidor de tiempo real…
@@ -2557,10 +2575,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 aria-label="Error al compartir pantalla"
                 className="grid min-h-0 min-w-0 flex-1 place-items-center overflow-hidden rounded-xl border border-[var(--sala-borde)] bg-[var(--sala-panel)] p-5 text-center md:border"
               >
-                <div
-                  role="alert"
-                  className="flex max-w-md flex-col items-center gap-3"
-                >
+                <div className="flex max-w-md flex-col items-center gap-3">
                   <span className="grid size-12 place-items-center rounded-xl border border-red-500/30 bg-red-950/50 text-red-300">
                     <IconoSalaUX nombre="screen_share" className="text-2xl" />
                   </span>
@@ -2637,6 +2652,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                         )}
                         <div
                           role="group"
+                          tabIndex={0}
                           aria-label="Participantes de la sala"
                           className={`sala-presentacion-participantes sala-video-scroll grid max-h-28 grid-cols-1 gap-2 overflow-y-auto max-md:grid-cols-2 max-md:content-start ${totalTarjetas <= 3 ? "content-center" : "content-start"} md:min-h-0 md:flex-1 md:max-h-none md:overflow-y-auto md:pb-1`}
                         >
@@ -2650,6 +2666,13 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                     <div className="flex min-h-0 flex-1 flex-col">
                       <div
                         ref={gridViewportRef}
+                        tabIndex={distribucionCuadricula.cabe ? undefined : 0}
+                        role={distribucionCuadricula.cabe ? undefined : "region"}
+                        aria-label={
+                          distribucionCuadricula.cabe
+                            ? undefined
+                            : "Cuadrícula de participantes"
+                        }
                         className="sala-video-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
                       >
                         <div
@@ -2748,7 +2771,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                     : !pantallaDisponible || preview
                       ? "Compartir pantalla no disponible"
                       : presentadorPantalla
-                        ? `${nombrePresentador} está presentando`
+                        ? `Pantalla ocupada: ${nombrePresentador} está presentando`
                         : "Compartir pantalla"
               }
               aria-describedby={
@@ -2778,7 +2801,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 {pantallaCargando
                   ? presentacionLocal
                     ? "Deteniendo…"
-                    : "Preparando…"
+                    : "Iniciando…"
                   : presentacionLocal
                     ? "Detener"
                     : !pantallaDisponible || preview
@@ -2788,7 +2811,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <span className="hidden truncate md:inline">
                 {pantallaCargando
                   ? presentacionLocal
-                    ? "Finalizando…"
+                    ? "Deteniendo…"
                     : "Iniciando…"
                   : !pantallaDisponible || preview
                     ? "Pantalla no disponible"
@@ -2811,7 +2834,6 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             </Button>
             <Button
               variant={panel === "participantes" ? "primary" : "secondary"}
-              aria-label={`Participantes (${participants.length})`}
               aria-controls={panel ? "panel-sala" : undefined}
               aria-expanded={panel === "participantes"}
               onClick={(event) =>
@@ -2820,8 +2842,10 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               className="min-h-12 min-w-0 !gap-1 !px-1 !py-1.5 !text-[10px] max-md:!flex-col md:!min-h-9 md:!px-2 md:!text-xs"
             >
               <IconoSalaUX nombre="group" className="text-blue-300" />
-              <span className="md:hidden">{participants.length} pers.</span>
-              <span className="hidden md:inline">
+              <span aria-hidden="true" className="md:hidden">
+                {participants.length} pers.
+              </span>
+              <span className="sr-only md:not-sr-only">
                 Participantes ({participants.length})
               </span>
             </Button>
@@ -2839,7 +2863,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             )}
         </div>
         {panel && (
-          <aside
+          <section
             id="panel-sala"
             ref={panelRef}
             aria-label="Panel de chat y participantes"
@@ -2873,7 +2897,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                   }
                 >
                   Participantes{" "}
-                  <span className="hidden lg:inline">
+                  <span className="sr-only lg:not-sr-only">
                     ({participants.length})
                   </span>
                 </Button>
@@ -2890,7 +2914,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
 
             {(connection === "reconectando" || connection === "error") && (
               <div
-                role={connection === "error" ? "alert" : "status"}
+                role={connection === "error" ? "alert" : undefined}
                 className={`mx-3 mt-2 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border p-2 text-xs md:hidden ${connection === "error" ? "border-red-500/50 bg-red-950/50 text-red-100" : "border-amber-500/40 bg-amber-950/45 text-amber-100"}`}
               >
                 <span className="min-w-0 flex-1">
@@ -2913,7 +2937,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               <>
                 {historyState === "cargando" ? (
                   <div
-                    role="status"
+                    aria-busy="true"
                     className="flex flex-1 items-center justify-center gap-3 text-sm text-slate-300"
                   >
                     <Spinner /> Cargando mensajes…
@@ -2921,6 +2945,9 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 ) : (
                   <div
                     ref={scrollRef}
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Historial de mensajes"
                     onScroll={handleScroll}
                     className="sala-scrollbar-hidden relative min-h-0 flex-1 overflow-y-auto px-3 py-3"
                   >
@@ -3093,7 +3120,8 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                                             <span>No enviado</span>
                                             <button
                                               type="button"
-                                              className="underline"
+                                              aria-label="Reintentar envío del mensaje"
+                                              className="inline-flex min-h-7 items-center rounded px-1.5 py-1 underline"
                                               onClick={() =>
                                                 retryMessage(message)
                                               }
@@ -3172,21 +3200,29 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                   </div>
                   <div className="mt-1 flex items-center justify-between px-1 text-[10px] text-slate-300">
                     <span>Presiona Enter para enviar</span>
-                    <span className={connectionTone}>● {connectionLabel}</span>
+                    <span className={connectionTone}>
+                      <span aria-hidden="true">● </span>
+                      {connectionLabel}
+                    </span>
                   </div>
                 </form>
               </>
             )}
 
             {panel === "participantes" && (
-              <div className="sala-scrollbar-hidden min-h-0 flex-1 overflow-y-auto p-3">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Participantes conectados"
+                className="sala-scrollbar-hidden min-h-0 flex-1 overflow-y-auto p-3"
+              >
                 <div className="mb-3 flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
                   <span>En esta sala</span>
                   <span>{participants.length} miembros</span>
                 </div>
                 {participantsState === "cargando" ? (
                   <div
-                    role="status"
+                    aria-busy="true"
                     className="flex h-48 flex-col items-center justify-center gap-3 text-sm text-slate-300"
                   >
                     <Spinner />
@@ -3362,7 +3398,7 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                 )}
               </div>
             )}
-          </aside>
+          </section>
         )}
       </div>
 
@@ -3399,7 +3435,14 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
               setAvisoPermisos(null);
             }}
           >
-            <IconoSalaUX nombre="videocam" /> Activar {nombreSolicitud}
+            <IconoSalaUX
+              nombre={
+                avisoPermisos?.length === 1 && avisoPermisos[0] === "microfono"
+                  ? "mic"
+                  : "videocam"
+              }
+            />{" "}
+            Activar {nombreSolicitud}
           </Button>
           <Button
             variant="secondary"
@@ -3516,9 +3559,11 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
             description="Actualiza el nombre de tu sala de estudio."
           >
             <form onSubmit={saveRoom} noValidate className="space-y-4">
-              {editError && (
-                <StatusMessage type="error">{editError}</StatusMessage>
-              )}
+              {editError &&
+                editName.trim().length > 0 &&
+                editName.trim().length <= 50 && (
+                  <StatusMessage type="error">{editError}</StatusMessage>
+                )}
               <TextField
                 id="editar-sala-nombre"
                 label="Nombre de la sala"
@@ -3528,7 +3573,12 @@ export default function Sala({ preview = false }: { preview?: boolean }) {
                   setEditName(event.target.value);
                   setEditError("");
                 }}
-                error={editError && !editName.trim() ? editError : undefined}
+                error={
+                  editError &&
+                  (!editName.trim() || editName.trim().length > 50)
+                    ? editError
+                    : undefined
+                }
                 disabled={savingRoom}
                 helpText={`Máximo 50 caracteres (${editName.trim().length}/50).`}
               />
