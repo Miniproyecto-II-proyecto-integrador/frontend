@@ -10,6 +10,7 @@ import {
 import { ApiError, getProfile, updateProfile } from "../auth/users";
 import type { Profile } from "../auth/users";
 import { AvatarSaveError, saveAvatar } from "../utils/avatarFlow";
+import { notifyAvatarUpdate } from "../utils/avatarUpdates";
 import { AVATAR_MIME_TYPES, validateAvatarFile } from "../utils/avatarPolicy";
 import Avatar from "../components/Avatar";
 import { avatarOptions } from "../components/avatarOptions";
@@ -107,6 +108,7 @@ export default function Perfil() {
   const [saved, setSaved] = useState(false);
   const [savedMessage, setSavedMessage] = useState("");
   const [cleanupWarning, setCleanupWarning] = useState(false);
+  const [avatarSyncWarning, setAvatarSyncWarning] = useState("");
 
   const [foto, setFoto] = useState<Foto | null>(null);
   const [fotoError, setFotoError] = useState("");
@@ -197,6 +199,7 @@ export default function Perfil() {
     setGeneral("");
     setSaved(false);
     setCleanupWarning(false);
+    setAvatarSyncWarning("");
     setFoto(null);
     setFotoError("");
     setEditing(true);
@@ -228,7 +231,9 @@ export default function Perfil() {
     }
     setSaving(true);
     setFotoError("");
+    setAvatarSyncWarning("");
     let profileFieldsSaved = false;
+    let avatarToSync: string | null = null;
     try {
       const actualizado = await updateProfile({
         nombres: form.nombres.trim(),
@@ -254,11 +259,27 @@ export default function Perfil() {
         setProfile(resultado.profile);
         setProfileSummary(resultado.profile);
         falloLimpiezaFotoAnterior = resultado.previousAvatarCleanupFailed;
-      } else if (profile.avatar && profile.avatar !== actualizado.avatar) {
+        avatarToSync = resultado.profile.avatar;
+      } else if (profile.avatar !== actualizado.avatar) {
+        avatarToSync = actualizado.avatar;
         try {
           await deletePreviousAvatar(profile.uid, profile.avatar);
         } catch {
           falloLimpiezaFotoAnterior = true;
+        }
+      }
+
+      if (avatarToSync && user?.uid) {
+        try {
+          const response = await notifyAvatarUpdate({
+            uid: user.uid,
+            avatar: avatarToSync,
+          });
+          if (!response.ok) setAvatarSyncWarning(response.message);
+        } catch {
+          setAvatarSyncWarning(
+            "El perfil se guardó, pero no se pudo notificar el avatar a una sala activa. Se sincronizará al reconectar.",
+          );
         }
       }
 
@@ -386,6 +407,9 @@ export default function Perfil() {
                   <> La foto anterior no se pudo eliminar; tu avatar nuevo ya está guardado.</>
                 )}
               </StatusMessage>
+            )}
+            {avatarSyncWarning && !editing && (
+              <StatusMessage type="error">{avatarSyncWarning}</StatusMessage>
             )}
 
             <div className="rounded-lg border border-[#1c2b3c] bg-[#0d1c2d] p-6 sm:p-8">
